@@ -1,0 +1,6 @@
+**/node_modules
+app/dist
+server/data
+**/.env
+.git
+tmp

@@ -1,0 +1,113 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import express from 'express';
+import { ctx } from './ctx.js';
+import { loadConfig } from './config.js';
+import { openDb } from './db.js';
+import { seed } from './seed.js';
+import { HttpError, phone as phoneV } from './errors.js';
+import { hashPassword } from './auth.js';
+import { initRealtime } from './realtime.js';
+import { resumeSearches, shutdownMatching } from './matching.js';
+import { startSimulator, stopSimulator } from './simulator.js';
+import authRoutes from './routes/auth.js';
+import catalogRoutes from './routes/catalog.js';
+import orderRoutes from './routes/orders.js';
+import driverRoutes from './routes/driver.js';
+import walletRoutes from './routes/wallet.js';
+import digitalRoutes from './routes/digital.js';
+import adminRoutes from './routes/admin.js';
+import paymentRoutes from './routes/payments.js';
+
+/** Create the first admin from ADMIN_PHONE / ADMIN_PASSWORD when no admin exists (production setup). */
+function bootstrapAdmin(config) {
+  if (!config.adminPhone || !config.adminPassword) return;
+  if (ctx.db.prepare(`SELECT 1 FROM users WHERE role = 'admin'`).get()) return;
+  if (config.adminPassword.length < 10) throw new Error('ADMIN_PASSWORD minimal 10 karakter');
+  const ph = phoneV(config.adminPhone, 'ADMIN_PHONE');
+  ctx.db.prepare(`INSERT INTO users (name, phone, password_hash, role) VALUES ('Admin', ?, ?, 'admin')`).run(ph, hashPassword(config.adminPassword));
+  console.log(`Admin awal dibuat untuk ${ph}`);
+}
+
+export async function createServer(overrides = {}) {
+  const config = loadConfig(overrides);
+  ctx.config = config;
+  ctx.db = openDb(config.dbFile);
+  if (config.seed) seed(ctx.db);
+  bootstrapAdmin(config);
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '100kb' }));
+  app.use((_req, res, next) => {
+    res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin' });
+    next();
+  });
+
+  app.get('/api/health', (_req, res) => res.json({ ok: true, time: new Date().toISOString() }));
+  app.use('/api/auth', authRoutes);
+  app.use('/api', catalogRoutes);
+  app.use('/api/orders', orderRoutes);
+  app.use('/api/driver', driverRoutes);
+  app.use('/api/wallet', walletRoutes);
+  app.use('/api/digital', digitalRoutes);
+  app.use('/api/admin', adminRoutes);
+  app.use('/api/payments', paymentRoutes);
+  app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Endpoint tidak ditemukan')));
+
+  // Serve the built PWA (customer "/", driver "/driver", admin "/admin") with SPA fallback.
+  if (fs.existsSync(config.staticDir)) {
+    app.use(express.static(config.staticDir, { index: false, maxAge: '1h' }));
+    app.get(/^\/(?!api\/|socket\.io\/).*/, (_req, res) => res.sendFile(path.join(config.staticDir, 'index.html')));
+  }
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, _req, res, _next) => {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Format JSON tidak valid' });
+    console.error(err);
+    res.status(500).json({ error: 'Terjadi kesalahan pada server' });
+  });
+
+  const server = http.createServer(app);
+  initRealtime(server);
+  resumeSearches();
+  if (config.simulator) startSimulator();
+  if (config.production) {
+    const warn = [];
+    if (!process.env.JWT_SECRET) warn.push('JWT_SECRET belum diisi (memakai secret yang dibuat otomatis)');
+    if (config.smsProvider === 'log') warn.push('SMS_PROVIDER=log: kode OTP hanya dicetak ke log, tidak terkirim ke pengguna');
+    if (!config.midtransServerKey) warn.push(config.allowSimulation ? 'MIDTRANS_SERVER_KEY kosong + ALLOW_SIMULATION=1: top up SIMULASI (saldo gratis!)' : 'MIDTRANS_SERVER_KEY kosong: top up dinonaktifkan');
+    if (config.allowSimulation) warn.push('ALLOW_SIMULATION=1: pulsa/tagihan/tiket masih simulasi');
+    if (!config.routingUrl) warn.push('ROUTING_URL kosong: jarak memakai estimasi garis lurus');
+    for (const w of warn) console.warn(`[PERINGATAN] ${w}`);
+  }
+
+  return {
+    app,
+    server,
+    config,
+    listen(port = config.port) {
+      return new Promise((resolve) => server.listen(port, () => resolve(server.address().port)));
+    },
+    async close() {
+      stopSimulator();
+      shutdownMatching();
+      ctx.io?.close();
+      await new Promise((r) => server.close(() => r()));
+      ctx.db.close();
+    },
+  };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const srv = await createServer();
+  const port = await srv.listen();
+  console.log(`Projek API berjalan di http://localhost:${port}`);
+  const stop = async () => { await srv.close(); process.exit(0); };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+}

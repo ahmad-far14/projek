@@ -1,0 +1,56 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const dataDir = process.env.DATA_DIR || path.join(serverRoot, 'data');
+
+function loadJwtSecret() {
+  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  // Dev fallback: generate once and persist so tokens survive restarts.
+  fs.mkdirSync(dataDir, { recursive: true });
+  const file = path.join(dataDir, '.jwt-secret');
+  if (fs.existsSync(file)) return fs.readFileSync(file, 'utf8').trim();
+  const secret = crypto.randomBytes(48).toString('hex');
+  fs.writeFileSync(file, secret, { mode: 0o600 });
+  return secret;
+}
+
+const num = (v, d) => (v === undefined || v === '' ? d : Number(v));
+
+export function loadConfig(overrides = {}) {
+  const cfg = {
+    port: num(process.env.PORT, 4000),
+    dbFile: process.env.DB_FILE || path.join(dataDir, 'projek.db'),
+    staticDir: process.env.STATIC_DIR || path.resolve(serverRoot, '..', 'app', 'dist'),
+    offerTimeoutMs: num(process.env.OFFER_TIMEOUT_MS, 20000), // driver has 20s to respond
+    searchTimeoutMs: num(process.env.SEARCH_TIMEOUT_MS, 120000), // give up after 2 min
+    retryMs: num(process.env.MATCH_RETRY_MS, 3000),
+    searchRadiusKm: num(process.env.SEARCH_RADIUS_KM, 10),
+    commissionRate: num(process.env.COMMISSION_RATE, 0.2),
+    appFee: num(process.env.APP_FEE, 2000),
+    driverMinBalance: num(process.env.DRIVER_MIN_BALANCE, -50000),
+    production: process.env.NODE_ENV === 'production',
+    // Demo data (known passwords) and bot drivers are development-only unless explicitly enabled.
+    seed: process.env.SEED ? process.env.SEED === '1' : process.env.NODE_ENV !== 'production',
+    simulator: process.env.SIMULATOR ? process.env.SIMULATOR === '1' : process.env.NODE_ENV !== 'production',
+    // Simulated top up & digital products are blocked in production unless explicitly allowed.
+    allowSimulation: process.env.ALLOW_SIMULATION ? process.env.ALLOW_SIMULATION === '1' : process.env.NODE_ENV !== 'production',
+    adminPhone: process.env.ADMIN_PHONE || '',
+    adminPassword: process.env.ADMIN_PASSWORD || '',
+    // OTP: in development the code is also returned in the API response so it can be tested without SMS.
+    exposeOtp: process.env.EXPOSE_OTP ? process.env.EXPOSE_OTP === '1' : process.env.NODE_ENV !== 'production',
+    smsProvider: process.env.SMS_PROVIDER || 'log', // 'log' | 'fonnte'
+    fonnteToken: process.env.FONNTE_TOKEN || '',
+    // Midtrans Snap (top up). Empty server key => simulated top up.
+    midtransServerKey: process.env.MIDTRANS_SERVER_KEY || '',
+    midtransProduction: process.env.MIDTRANS_IS_PRODUCTION === '1',
+    publicUrl: process.env.PUBLIC_URL || '',
+    // OSRM-compatible routing server, e.g. https://router.project-osrm.org. Empty => straight-line estimate.
+    routingUrl: (process.env.ROUTING_URL || '').replace(/\/$/, ''),
+    ...overrides,
+  };
+  if (!cfg.jwtSecret) cfg.jwtSecret = loadJwtSecret();
+  return cfg;
+}

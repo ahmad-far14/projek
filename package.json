@@ -1,0 +1,15 @@
+{
+  "name": "projek",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Projek – super-app ojek online (customer, driver, admin)",
+  "scripts": {
+    "setup": "npm --prefix server install && npm --prefix app install",
+    "dev": "node scripts/dev.js",
+    "build": "npm --prefix app run build",
+    "start": "npm --prefix server start",
+    "test": "npm --prefix server test",
+    "reset-db": "npm --prefix server run seed"
+  }
+}

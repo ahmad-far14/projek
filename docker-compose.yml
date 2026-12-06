@@ -1,0 +1,13 @@
+services:
+  projek:
+    build: .
+    ports:
+      - "4000:4000"
+    env_file:
+      - path: server/.env
+        required: false
+    volumes:
+      - projek-data:/data
+    restart: unless-stopped
+volumes:
+  projek-data:
