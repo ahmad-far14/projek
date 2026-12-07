@@ -42,7 +42,7 @@ export default function Chat() {
   const canChat = o && ACTIVE.includes(o.status) && o.status !== 'searching';
   return (
     <div className="page chat-page">
-      <Header title={other ? other.name : 'Chat'} right={other && <a className="icon-btn" href={`tel:${other.phone}`} aria-label="Telepon"><Icon name="phone" /></a>} />
+      <Header title={other ? other.name : 'Chat'} right={other?.phone && <a className="icon-btn" href={`tel:${other.phone}`} aria-label="Telepon"><Icon name="phone" /></a>} />
       <ErrorBox error={order.error || msgs.error} />
       <div className="chat-list">
         {msgs.loading && !msgs.data ? <Spinner /> : (msgs.data || []).map((m) => (

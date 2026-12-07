@@ -21,8 +21,17 @@ export function getOrderRow(id) {
   return ctx.db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
 }
 
-export function serializeOrder(o) {
+const LIVE = ['accepted', 'arrived', 'on_trip', 'incident'];
+
+/**
+ * Serialize an order for a viewer role ('customer' | 'driver' | 'admin').
+ * Privacy: the trip PIN and share link go to the passenger only; phone numbers of the other
+ * party are only revealed while the trip is live (admins always see everything).
+ */
+export function serializeOrder(o, viewer = 'admin') {
   if (!o) return null;
+  const isAdmin = viewer === 'admin';
+  const showPhones = isAdmin || LIVE.includes(o.status);
   const db = ctx.db;
   const svc = SERVICES[o.service];
   const out = {
@@ -55,14 +64,26 @@ export function serializeOrder(o) {
     startedAt: o.started_at,
     completedAt: o.completed_at,
     cancelledAt: o.cancelled_at,
+    hasPin: !!o.pin,
     items: db.prepare('SELECT name, price, qty, note FROM order_items WHERE order_id = ?').all(o.id),
   };
-  const c = db.prepare('SELECT id, name, phone FROM users WHERE id = ?').get(o.customer_id);
-  out.customer = c ? { id: c.id, name: c.name, phone: c.phone } : null;
+  if (viewer === 'customer' || isAdmin) {
+    out.pin = o.pin || null;
+    out.shareToken = o.share_token || null;
+  }
+  if (viewer === 'driver' || isAdmin) {
+    out.driverRating = o.driver_rating;
+    out.driverReview = o.driver_review;
+  }
+  const c = db.prepare('SELECT id, name, phone, rating_sum, rating_count FROM users WHERE id = ?').get(o.customer_id);
+  out.customer = c ? {
+    id: c.id, name: c.name, phone: showPhones || viewer === 'customer' ? c.phone : null,
+    rating: c.rating_count ? Math.round((c.rating_sum / c.rating_count) * 10) / 10 : null, ratingCount: c.rating_count,
+  } : null;
   if (o.driver_id) {
     const u = db.prepare('SELECT id, name, phone FROM users WHERE id = ?').get(o.driver_id);
     const d = db.prepare('SELECT * FROM drivers WHERE user_id = ?').get(o.driver_id);
-    out.driver = u && d ? { id: u.id, name: u.name, phone: u.phone, ...publicDriver(d) } : null;
+    out.driver = u && d ? { id: u.id, name: u.name, phone: showPhones || viewer === 'driver' ? u.phone : null, ...publicDriver(d) } : null;
   } else out.driver = null;
   if (o.merchant_id) {
     const m = db.prepare('SELECT id, name, image, address FROM merchants WHERE id = ?').get(o.merchant_id);
@@ -71,10 +92,11 @@ export function serializeOrder(o) {
   return out;
 }
 
+/** Push the order to everyone involved, each with their own view. Returns the admin view. */
 export function emitOrder(o) {
-  const data = serializeOrder(o);
-  emitToUser(o.customer_id, 'order:update', data);
-  if (o.driver_id) emitToUser(o.driver_id, 'order:update', data);
+  emitToUser(o.customer_id, 'order:update', serializeOrder(o, 'customer'));
+  if (o.driver_id) emitToUser(o.driver_id, 'order:update', serializeOrder(o, 'driver'));
+  const data = serializeOrder(o, 'admin');
   emitAdmins('order:update', data);
   return data;
 }
@@ -162,16 +184,19 @@ export async function createOrder(customer, body) {
   if (dup) throw conflict(`Kamu masih punya pesanan ${svc.name} yang sedang berjalan`);
 
   const code = newOrderCode();
+  // Passenger tells the driver this PIN at pickup, proving the right person boards the right vehicle.
+  const pin = svc.kind === 'transport' ? String(crypto.randomInt(0, 10000)).padStart(4, '0') : null;
+  const shareToken = crypto.randomBytes(16).toString('hex');
   const orderId = tx(db, () => {
     const r = db.prepare(`INSERT INTO orders (code, service, customer_id, merchant_id, status,
       pickup_name, pickup_address, pickup_lat, pickup_lng, dest_name, dest_address, dest_lat, dest_lng,
-      distance_km, eta_min, fare, items_total, app_fee, discount, total, driver_earning, payment_method, promo_code, notes, meta)
-      VALUES (?,?,?,?, 'searching', ?,?,?,?, ?,?,?,?, ?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      distance_km, eta_min, fare, items_total, app_fee, discount, total, driver_earning, payment_method, promo_code, notes, meta, pin, share_token)
+      VALUES (?,?,?,?, 'searching', ?,?,?,?, ?,?,?,?, ?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       code, q.service, customer.id, q.merchant?.id ?? null,
       q.pickup.name, q.pickup.address, q.pickup.lat, q.pickup.lng,
       q.destination.name, q.destination.address, q.destination.lat, q.destination.lng,
       q.distanceKm, q.etaMin, q.fare, q.itemsTotal, q.appFee, q.discount, q.total, q.driverEarning,
-      paymentMethod, q.promoCode, notes, JSON.stringify(meta));
+      paymentMethod, q.promoCode, notes, JSON.stringify(meta), pin, shareToken);
     const id = Number(r.lastInsertRowid);
     const ins = db.prepare('INSERT INTO order_items (order_id, product_id, name, price, qty, note) VALUES (?,?,?,?,?,?)');
     for (const it of q.items) ins.run(id, it.productId, it.name, it.price, it.qty, it.note);
@@ -186,7 +211,7 @@ export async function createOrder(customer, body) {
   const order = getOrderRow(orderId);
   emitOrder(order);
   startMatching(orderId);
-  return serializeOrder(order);
+  return serializeOrder(order, 'customer');
 }
 
 function releaseFunds(o, reason) {
@@ -212,7 +237,7 @@ export function cancelByCustomer(orderId, customer, reason) {
     emitToUser(o.driver_id, 'order:cancelled', { orderId: o.id, reason: 'Pelanggan membatalkan pesanan' });
     onDriverAvailable();
   }
-  return serializeOrder(updated);
+  return serializeOrder(updated, 'customer');
 }
 
 /** Called by the matcher when no driver could be found in time. */
@@ -238,7 +263,8 @@ export function acceptOrder(orderId, driverUser) {
     db.prepare(`UPDATE drivers SET status = 'busy' WHERE user_id = ?`).run(driverUser.id);
   });
   stopMatching(orderId, { notifyDriver: false });
-  return emitOrder(getOrderRow(orderId));
+  emitOrder(getOrderRow(orderId));
+  return serializeOrder(getOrderRow(orderId), 'driver');
 }
 
 function settle(o) {
@@ -253,10 +279,27 @@ function settle(o) {
   }
 }
 
-export function advanceOrder(orderId, driverUser, next) {
+export const PIN_MAX_ATTEMPTS = 5;
+
+export function advanceOrder(orderId, driverUser, next, { pin } = {}) {
   const o = getOrderRow(orderId);
   if (!o || o.driver_id !== driverUser.id) throw notFound('Pesanan tidak ditemukan');
   if (FLOW[o.status] !== next) throw conflict('Urutan status tidak valid');
+  if (next === 'on_trip' && o.pin) {
+    if (o.pin_attempts >= PIN_MAX_ATTEMPTS) throw conflict('PIN salah terlalu sering. Pastikan penumpangnya benar, atau hubungi CS.');
+    const given = String(pin ?? '').trim();
+    if (!given) throw bad('Minta PIN 4 digit dari penumpang');
+    const ok = given.length === o.pin.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(o.pin));
+    if (!ok) {
+      ctx.db.prepare('UPDATE orders SET pin_attempts = pin_attempts + 1 WHERE id = ?').run(o.id);
+      const left = PIN_MAX_ATTEMPTS - o.pin_attempts - 1;
+      if (left <= 0) {
+        emitToUser(o.customer_id, 'toast', { message: 'Driver salah memasukkan PIN berkali-kali. Jangan naik jika kendaraan/driver tidak sesuai aplikasi.' });
+        emitAdmins('safety:pin_failed', { orderId: o.id, code: o.code });
+      }
+      throw bad(left > 0 ? `PIN salah. Sisa ${left} percobaan.` : 'PIN salah terlalu sering.');
+    }
+  }
   tx(ctx.db, () => {
     const u = ctx.db.prepare(`UPDATE orders SET status = ?, ${TS_COL[next]} = datetime('now') WHERE id = ? AND status = ?`).run(next, o.id, o.status);
     if (u.changes !== 1) throw conflict('Status pesanan berubah, coba lagi');
@@ -265,9 +308,57 @@ export function advanceOrder(orderId, driverUser, next) {
       ctx.db.prepare(`UPDATE drivers SET status = 'online', trips = trips + 1 WHERE user_id = ?`).run(o.driver_id);
     }
   });
-  const data = emitOrder(getOrderRow(o.id));
+  emitOrder(getOrderRow(o.id));
   if (next === 'completed') onDriverAvailable();
-  return data;
+  return serializeOrder(getOrderRow(o.id), 'driver');
+}
+
+/**
+ * Freeze a live trip after an accident/emergency: no settlement, passenger refunded, driver taken
+ * off dispatch until an admin resolves the incident.
+ */
+export function freezeOrder(orderId, reason) {
+  const o = getOrderRow(orderId);
+  if (!o || !['accepted', 'arrived', 'on_trip'].includes(o.status)) return false;
+  tx(ctx.db, () => {
+    const u = ctx.db.prepare(`UPDATE orders SET status = 'incident' WHERE id = ? AND status = ?`).run(o.id, o.status);
+    if (u.changes !== 1) throw conflict('Status pesanan berubah, coba lagi');
+    releaseFunds(o, reason);
+    ctx.db.prepare(`UPDATE drivers SET status = 'offline' WHERE user_id = ?`).run(o.driver_id);
+  });
+  emitOrder(getOrderRow(o.id));
+  return true;
+}
+
+/** Driver ends a trip early because of a problem passenger (unsafe behaviour, harassment, etc). */
+export function stopByDriver(orderId, driverUser, reason) {
+  const o = getOrderRow(orderId);
+  if (!o || o.driver_id !== driverUser.id) throw notFound('Pesanan tidak ditemukan');
+  if (!['accepted', 'arrived', 'on_trip'].includes(o.status)) throw conflict('Pesanan tidak sedang berjalan');
+  tx(ctx.db, () => {
+    const u = ctx.db.prepare(`UPDATE orders SET status = 'stopped' WHERE id = ? AND status = ?`).run(o.id, o.status);
+    if (u.changes !== 1) throw conflict('Status pesanan berubah, coba lagi');
+    releaseFunds(o, `Dihentikan driver: ${reason}`);
+  });
+  emitOrder(getOrderRow(o.id));
+  emitToUser(o.customer_id, 'toast', { message: 'Perjalanan dihentikan oleh driver. Dana dikembalikan; tim kami akan meninjau laporan ini.' });
+  onDriverAvailable();
+  return serializeOrder(getOrderRow(o.id), 'driver');
+}
+
+/** Driver rates the passenger (two-way rating). */
+export function rateCustomer(orderId, driverUser, body) {
+  const o = getOrderRow(orderId);
+  if (!o || o.driver_id !== driverUser.id) throw notFound('Pesanan tidak ditemukan');
+  if (o.status !== 'completed') throw conflict('Pesanan belum selesai');
+  if (o.driver_rating) throw conflict('Penumpang sudah dinilai');
+  const rating = int(body.rating, 'Rating', { min: 1, max: 5 });
+  const review = str(body.review, 'Ulasan', { max: 300, optional: true });
+  tx(ctx.db, () => {
+    ctx.db.prepare('UPDATE orders SET driver_rating = ?, driver_review = ? WHERE id = ?').run(rating, review, o.id);
+    ctx.db.prepare('UPDATE users SET rating_sum = rating_sum + ?, rating_count = rating_count + 1 WHERE id = ?').run(rating, o.customer_id);
+  });
+  return serializeOrder(getOrderRow(o.id), 'driver');
 }
 
 export function cancelByDriver(orderId, driverUser) {
@@ -279,10 +370,10 @@ export function cancelByDriver(orderId, driverUser) {
     ctx.db.prepare(`UPDATE drivers SET status = 'online' WHERE user_id = ?`).run(driverUser.id);
   });
   const updated = getOrderRow(o.id);
-  const data = emitOrder(updated);
+  emitOrder(updated);
   emitToUser(o.customer_id, 'toast', { message: 'Driver membatalkan. Kami carikan driver lain ya.' });
   startMatching(o.id, { exclude: [driverUser.id] });
-  return data;
+  return serializeOrder(updated, 'driver');
 }
 
 export function rateOrder(orderId, customer, body) {
@@ -296,7 +387,8 @@ export function rateOrder(orderId, customer, body) {
     ctx.db.prepare('UPDATE orders SET rating = ?, review = ? WHERE id = ?').run(rating, review, o.id);
     ctx.db.prepare('UPDATE drivers SET rating_sum = rating_sum + ?, rating_count = rating_count + 1 WHERE user_id = ?').run(rating, o.driver_id);
   });
-  return emitOrder(getOrderRow(o.id));
+  emitOrder(getOrderRow(o.id));
+  return serializeOrder(getOrderRow(o.id), 'customer');
 }
 
 export function assertParticipant(o, user) {

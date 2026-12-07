@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import { ctx } from '../ctx.js';
 import { requireAuth, publicUser } from '../auth.js';
-import { bad, conflict, forbidden, int, oneOf } from '../errors.js';
+import { bad, conflict, forbidden, notFound, int, oneOf, str } from '../errors.js';
 import { activeOrderForDriver, updateDriverLocation } from '../drivers.js';
 import { getOfferForDriver, assertOffer, rejectOffer, onDriverAvailable } from '../matching.js';
-import { acceptOrder, advanceOrder, cancelByDriver, serializeOrder } from '../orders.js';
+import { acceptOrder, advanceOrder, cancelByDriver, serializeOrder, stopByDriver, rateCustomer, getOrderRow } from '../orders.js';
+import { openAccidentForDriver, reportIncident } from '../safety.js';
+import { saveImage, signedUrl } from '../files.js';
 import { emitAdmins } from '../realtime.js';
 
 const r = Router();
@@ -23,7 +25,9 @@ r.get('/state', (req, res) => {
   const active = activeOrderForDriver(req.user.id);
   res.json({
     user: publicUser(req.user),
-    activeOrder: active ? serializeOrder(active) : null,
+    activeOrder: active ? serializeOrder(active, 'driver') : null,
+    openIncident: openAccidentForDriver(req.user.id),
+    documents: documents(req.user.id),
     offer: getOfferForDriver(req.user.id),
     summary: summary(req.user.id),
   });
@@ -34,6 +38,7 @@ r.post('/online', (req, res) => {
   const d = driverRow(req.user.id);
   if (online) {
     if (!d.approved) throw forbidden('Akun driver kamu masih menunggu verifikasi admin');
+    if (openAccidentForDriver(req.user.id)) throw forbidden('Akun ditahan sementara sampai laporan kecelakaan selesai ditangani tim Projek');
     if (req.user.balance < ctx.config.driverMinBalance) throw bad('Saldo minus melebihi batas. Top up dulu untuk bisa online.');
     if (req.body.lat !== undefined) updateDriverLocation(req.user.id, req.body);
     if (driverRow(req.user.id).lat == null) throw bad('Lokasi belum tersedia. Aktifkan GPS.');
@@ -66,11 +71,51 @@ r.post('/offers/:id/reject', (req, res) => {
 
 r.post('/orders/:id/status', (req, res) => {
   const next = oneOf(req.body.status, 'Status', ['arrived', 'on_trip', 'completed']);
-  res.json(advanceOrder(int(req.params.id, 'id', { min: 1 }), req.user, next));
+  res.json(advanceOrder(int(req.params.id, 'id', { min: 1 }), req.user, next, { pin: req.body.pin }));
 });
 
 r.post('/orders/:id/cancel', (req, res) => {
   res.json(cancelByDriver(int(req.params.id, 'id', { min: 1 }), req.user));
+});
+
+// End the trip early because the passenger is a problem; files an incident for review.
+r.post('/orders/:id/stop', (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const reason = str(req.body.reason, 'Alasan', { min: 5, max: 500 });
+  const order = stopByDriver(id, req.user, reason);
+  reportIncident(req.user, { orderId: id, type: 'passenger_problem', description: reason, blockOther: !!req.body.blockOther });
+  res.json(order);
+});
+
+r.post('/orders/:id/rate-customer', (req, res) => {
+  res.json(rateCustomer(int(req.params.id, 'id', { min: 1 }), req.user, req.body || {}));
+});
+
+r.get('/orders/:id', (req, res) => {
+  const o = getOrderRow(int(req.params.id, 'id', { min: 1 }));
+  if (!o || o.driver_id !== req.user.id) throw notFound('Pesanan tidak ditemukan');
+  res.json(serializeOrder(o, 'driver'));
+});
+
+// Identity documents for verification (KTP, SIM, STNK, selfie). Required before approval.
+export const DOC_TYPES = ['ktp', 'sim', 'stnk', 'selfie'];
+function documents(userId) {
+  const rows = ctx.db.prepare('SELECT * FROM driver_documents WHERE user_id = ?').all(userId);
+  return DOC_TYPES.map((type) => {
+    const d = rows.find((x) => x.type === type);
+    return { type, uploaded: !!d, uploadedAt: d?.uploaded_at ?? null, url: d ? signedUrl(d.file) : null };
+  });
+}
+
+r.get('/documents', (req, res) => res.json(documents(req.user.id)));
+
+r.post('/documents', (req, res) => {
+  const type = oneOf(req.body.type, 'Jenis dokumen', DOC_TYPES);
+  if (driverRow(req.user.id).approved) throw conflict('Akun sudah terverifikasi. Hubungi admin untuk mengganti dokumen.');
+  const file = saveImage(req.body.image);
+  ctx.db.prepare(`INSERT INTO driver_documents (user_id, type, file) VALUES (?,?,?)
+    ON CONFLICT(user_id, type) DO UPDATE SET file = excluded.file, uploaded_at = datetime('now')`).run(req.user.id, type, file);
+  res.status(201).json(documents(req.user.id));
 });
 
 export default r;

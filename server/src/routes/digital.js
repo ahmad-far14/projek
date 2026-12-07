@@ -5,7 +5,7 @@ import { tx } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { bad, int, notFound, oneOf, phone, str, HttpError } from '../errors.js';
 import { postTx } from '../wallet.js';
-import { newOrderCode, getOrderRow, emitOrder } from '../orders.js';
+import { newOrderCode, getOrderRow, emitOrder, serializeOrder } from '../orders.js';
 import { SERVICES } from '../pricing.js';
 
 // Digital products are fulfilled instantly and always paid with ProjekPay.
@@ -69,7 +69,8 @@ function digitalOrder(user, service, total, meta, items) {
     postTx(user.id, 'payment', -total, `Pembayaran ${SERVICES[service].name}`, code);
     return oid;
   });
-  return emitOrder(getOrderRow(id));
+  emitOrder(getOrderRow(id));
+  return serializeOrder(getOrderRow(id), 'customer');
 }
 
 r.get('/pulsa/products', (req, res) => {

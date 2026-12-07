@@ -363,3 +363,56 @@ td.small { white-space: normal; min-width: 200px; }
 .product-admin-row input { padding: 8px 10px; }
 .product-admin-row input[type=number] { width: 120px; }
 .product-admin-row input.emoji { width: 56px; text-align: center; }
+
+/* ---------- safety ---------- */
+.map-holder { position: relative; }
+.sos-fab { position: absolute; top: 10px; right: 12px; z-index: 1100; display: inline-flex; align-items: center; gap: 6px; background: var(--red); color: #fff; border: 0; border-radius: 30px; padding: 9px 14px; font-weight: 800; font-size: 14px; box-shadow: 0 4px 14px rgba(229,57,53,.45); cursor: pointer; }
+.sos-btn { height: 56px; font-size: 16px; gap: 8px; }
+.btn.danger-outline { border: 1.5px solid var(--red); color: var(--red); background: #fff; }
+.dial-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 16px 0 8px; }
+.dial-grid a { display: grid; justify-items: center; padding: 10px 4px; border-radius: 12px; background: #fdecec; color: var(--red); }
+.dial-grid b { font-size: 17px; } .dial-grid small { font-size: 11px; color: #a33; }
+.page .dial-grid { margin: 16px; }
+.first-aid { background: #f6f7f9; border-radius: 12px; padding: 10px 14px; font-size: 13px; }
+.first-aid summary { font-weight: 700; cursor: pointer; }
+.first-aid ol { padding-left: 18px; margin: 8px 0 0; display: grid; gap: 4px; }
+.sos-sent { text-align: center; display: grid; gap: 8px; }
+.big-check.sos { background: var(--red); }
+.safety-check .offer { border-top: 6px solid var(--red); display: grid; gap: 8px; }
+.safety-check h3 { font-size: 18px; line-height: 1.35; }
+.pin-card { display: flex; align-items: center; gap: 12px; background: #fff8e1; border: 1.5px dashed #f0b400; border-radius: 14px; padding: 12px 14px; margin: 10px 0; }
+.pin-card div { flex: 1; display: grid; gap: 2px; } .pin-card small { color: #7a5c00; font-size: 12px; }
+.pin-card .pin-code { font-size: 30px; font-weight: 800; letter-spacing: 6px; color: #3d2e00; }
+.found-body .pin-card { margin: 4px 0 12px; }
+.incident-head { display: flex; align-items: center; gap: 12px; margin: 12px 16px; padding: 14px; border-radius: 14px; background: var(--green-l); color: var(--green-d); }
+.incident-head.urgent { background: #fdecec; color: var(--red); }
+.incident-head div { display: grid; } .incident-head small { color: var(--muted); }
+.page > h4 { margin: 16px 16px 8px; }
+.page > .btn, .page > form, .page > p.small { margin-left: 16px; margin-right: 16px; }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 8px; margin: 0 16px 10px; }
+.card .photo-grid, .admin .photo-grid { margin: 8px 0; }
+.photo-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; display: block; }
+.check-row { display: flex; align-items: center; gap: 10px; font-size: 14px; margin: 6px 0; }
+.check-row input { width: auto; accent-color: var(--green); }
+.service-icon.urgent { background: #fdecec; color: var(--red); }
+a.banner-warn { display: block; color: #8a5a00; }
+.banner-warn.red { background: #fdecec; color: var(--red); }
+.status-pill.red { background: #fdecec; color: var(--red); }
+.doc-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: #fff; border-bottom: 1px solid var(--line); }
+.doc-row img, .doc-empty { width: 56px; height: 56px; border-radius: 10px; object-fit: cover; flex-shrink: 0; }
+.doc-empty { display: grid; place-items: center; background: #f1f3f5; color: var(--muted); }
+.doc-row span.grow { display: grid; }
+.alarm-stack { display: grid; gap: 8px; margin-bottom: 16px; }
+.alarm { display: flex; align-items: center; gap: 12px; background: var(--red); color: #fff; padding: 12px 16px; border-radius: 12px; animation: blink 1s ease-in-out 6; }
+@keyframes blink { 50% { opacity: .65; } }
+tr.row-urgent td { background: #fff3f3; }
+.party-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.party-grid .card, .admin-grid > div > .card { margin: 0 0 12px; }
+.note { border-left: 3px solid var(--line); padding: 4px 10px; margin-bottom: 8px; }
+.note p { margin: 2px 0 0; white-space: pre-wrap; }
+.doc-strip { display: flex; gap: 8px; margin-top: 8px; }
+.doc-strip a { display: grid; justify-items: center; gap: 2px; font-size: 11px; color: var(--muted); }
+.doc-strip img, .doc-strip span { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; display: grid; place-items: center; background: #f1f3f5; }
+.doc-strip a.missing span { color: var(--red); }
+.kpi.clickable { cursor: pointer; }
+.row.wrap { flex-wrap: wrap; }

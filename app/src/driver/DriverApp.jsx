@@ -3,7 +3,8 @@ import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { SessionProvider, useSession, useSocketEvent, useToast, useLoad } from '../lib/session.jsx';
 import { rupiah, statusLabel, fmtDate, SERVICE_UI } from '../lib/format.js';
 import Icon from '../components/Icon.jsx';
-import { Button, Field, Logo, ErrorBox, Header, Spinner, Empty, Avatar, Sheet } from '../components/ui.jsx';
+import { Button, Field, Logo, ErrorBox, Header, Spinner, Empty, Avatar, Sheet, Stars } from '../components/ui.jsx';
+import { SafetyCheckHost, SosButton, ReportSheet, IncidentList, IncidentPage, PhotoInput, resizeImage } from '../components/Safety.jsx';
 import MapView, { toPoints } from '../components/MapView.jsx';
 import Chat from '../components/Chat.jsx';
 import { RouteLines } from '../components/OrderBits.jsx';
@@ -22,8 +23,12 @@ export default function DriverApp() {
           <Route path="order/:id/chat" element={<Guard><Chat /></Guard>} />
           <Route path="riwayat" element={<Guard><DriverHistory /></Guard>} />
           <Route path="dompet" element={<Guard><Pay withNav={false} /></Guard>} />
+          <Route path="dokumen" element={<Guard><Documents /></Guard>} />
+          <Route path="laporan" element={<Guard><IncidentList /></Guard>} />
+          <Route path="laporan/:id" element={<Guard><IncidentPage /></Guard>} />
           <Route path="*" element={<Navigate to="/driver" replace />} />
         </Routes>
+        <SafetyCheckHost />
       </div>
     </SessionProvider>
   );
@@ -108,6 +113,12 @@ function DriverHome() {
   const [pos, setPos] = useState(null);
   const [simRunning, setSimRunning] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [pin, setPin] = useState('');
+  const [stopOpen, setStopOpen] = useState(false);
+  const [stopF, setStopF] = useState({ reason: '', blockOther: true });
+  const [rateFor, setRateFor] = useState(null);
+  const [stars, setStars] = useState(0);
   const simTimer = useRef(null);
   const lastSent = useRef(0);
 
@@ -151,6 +162,7 @@ function DriverHome() {
     if (!s) return s;
     if (s.activeOrder?.id === o.id) {
       if (['accepted', 'arrived', 'on_trip'].includes(o.status) && o.driver?.id === user?.id) return { ...s, activeOrder: o };
+      if (o.status === 'incident') toast('Perjalanan dibekukan karena insiden. Tim Projek akan menghubungimu.', 'error');
       load();
       return { ...s, activeOrder: null };
     }
@@ -158,6 +170,7 @@ function DriverHome() {
   }));
   useSocketEvent('order:cancelled', (d) => { toast(d.reason || 'Pesanan dibatalkan', 'error'); load(); });
   useSocketEvent('connect', () => load());
+  useSocketEvent('incident:status', () => load());
 
   const d = state?.user?.driver;
   const active = state?.activeOrder;
@@ -181,17 +194,36 @@ function DriverHome() {
     } catch (e) { toast(e.message, 'error'); } finally { setOffer(null); setBusy(false); load(); }
   };
 
-  const advance = async () => {
+  const advance = async (withPin) => {
     const step = NEXT[active.status];
+    if (step.status === 'on_trip' && active.hasPin && withPin === undefined) { setPin(''); setPinOpen(true); return; }
     setBusy(true);
     try {
       sendPos(pos, true);
-      const o = await api.post(`/driver/orders/${active.id}/status`, { status: step.status });
+      const o = await api.post(`/driver/orders/${active.id}/status`, { status: step.status, pin: withPin });
+      setPinOpen(false);
       if (o.status === 'completed') {
         toast(o.paymentMethod === 'cash' ? `Selesai! Terima tunai ${rupiah(o.total)} dari pelanggan.` : `Selesai! +${rupiah(o.driverEarning)} masuk ke dompet.`, 'success');
+        setStars(0); setRateFor(o);
         load();
       } else setState((s) => ({ ...s, activeOrder: o }));
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+
+  const stopTrip = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try {
+      await api.post(`/driver/orders/${active.id}/stop`, stopF);
+      setStopOpen(false); setStopF({ reason: '', blockOther: true });
+      toast('Perjalanan dihentikan & dilaporkan. Tim kami akan meninjau.', 'success');
+      load();
+    } catch (e2) { toast(e2.message, 'error'); } finally { setBusy(false); }
+  };
+
+  const ratePassenger = async () => {
+    setBusy(true);
+    try { await api.post(`/driver/orders/${rateFor.id}/rate-customer`, { rating: stars }); toast('Terima kasih!'); setRateFor(null); }
+    catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
 
   const cancelActive = async () => {
@@ -200,17 +232,24 @@ function DriverHome() {
   };
 
   // --- movement simulator (for demo / testing without real GPS) ---
-  const simulateTo = (target) => {
+  const simulateTo = (target, route) => {
     clearInterval(simTimer.current);
-    const start = pos;
-    const steps = 12;
+    // follow the planned road route when there is one, otherwise a straight line
+    const path = [pos, ...(route || []), target];
+    const steps = Math.max(12, Math.min(30, path.length));
+    const pts = [];
+    for (let k = 1; k <= steps; k++) {
+      const f = (k / steps) * (path.length - 1);
+      const i = Math.min(path.length - 2, Math.floor(f));
+      const t = f - i;
+      pts.push({ lat: path[i].lat + (path[i + 1].lat - path[i].lat) * t, lng: path[i].lng + (path[i + 1].lng - path[i].lng) * t });
+    }
     let i = 0;
     setSimRunning(true);
     simTimer.current = setInterval(() => {
-      i++;
-      const p = { lat: start.lat + ((target.lat - start.lat) * i) / steps, lng: start.lng + ((target.lng - start.lng) * i) / steps };
+      const p = pts[i++];
       setPos(p); sendPos(p, true);
-      if (i >= steps) { clearInterval(simTimer.current); setSimRunning(false); }
+      if (i >= pts.length) { clearInterval(simTimer.current); setSimRunning(false); }
     }, 800);
   };
   useEffect(() => () => clearInterval(simTimer.current), []);
@@ -238,11 +277,15 @@ function DriverHome() {
         </button>
       </div>
 
-      {!d.approved && <div className="banner-warn">Akun kamu sedang diverifikasi admin. Kamu bisa online setelah disetujui.</div>}
+      {!d.approved && <Link to="/driver/dokumen" className="banner-warn">Akun kamu sedang diverifikasi admin. {state.documents?.every((x) => x.uploaded) ? 'Dokumen lengkap, tunggu persetujuan.' : 'Unggah KTP, SIM, STNK & foto diri di sini →'}</Link>}
+      {state.openIncident && <Link to={`/driver/laporan/${state.openIncident.id}`} className="banner-warn red">🛡️ Akun ditahan sementara: {state.openIncident.typeLabel} ({state.openIncident.orderCode}). Lengkapi laporan di sini.</Link>}
 
+      <div className="map-holder">
+      {active && <SosButton orderId={active.id} />}
       <MapView height={active ? 300 : 380} markers={markers} onClick={onMapClick}
         route={active ? (active.status === 'on_trip' && toPoints(active.meta.route)) || (pos ? [pos, target] : null) : null}
         fit={active ? [pos, target].filter(Boolean) : pos ? [pos] : []} fitKey={active ? `${active.id}-${active.status}` : `idle-${!!pos}`} />
+      </div>
 
       <div className="gps-bar">
         <span className={`gps-dot ${gpsMode}`} />
@@ -272,7 +315,7 @@ function DriverHome() {
           <div className="status-pill">{SERVICE_UI[active.service]?.icon} {active.serviceName} • {statusLabel(active)}</div>
           <div className="driver-card compact">
             <Avatar name={active.customer.name} size={44} />
-            <div className="grow"><b>{active.customer.name}</b><small className="muted">{active.code}</small></div>
+            <div className="grow"><b>{active.customer.name}</b><small className="muted">{active.code}{active.customer.rating ? ` • ⭐ ${active.customer.rating}` : ''}</small></div>
             <a className="round-btn" href={`tel:${active.customer.phone}`} aria-label="Telepon"><Icon name="phone" size={18} /></a>
             <Link className="round-btn" to={`/driver/order/${active.id}/chat`} aria-label="Chat"><Icon name="chat" size={18} /></Link>
           </div>
@@ -282,9 +325,10 @@ function DriverHome() {
           {active.notes && <p className="small">📝 {active.notes}</p>}
           <div className="kv"><span>{active.paymentMethod === 'cash' ? 'Tagih TUNAI ke pelanggan' : 'Dibayar ProjekPay'}</span><b>{rupiah(active.total)}</b></div>
           <div className="kv small muted"><span>Pendapatanmu</span><span>{rupiah(active.driverEarning)}</span></div>
-          {gpsMode === 'sim' && <Button variant="soft" className="block" disabled={simRunning} onClick={() => simulateTo(target)}><Icon name="play" size={16} /> {simRunning ? 'Sedang berjalan…' : `Simulasi jalan ke ${active.status === 'on_trip' ? 'tujuan' : 'titik jemput'}`}</Button>}
-          <Button className="block mt" loading={busy} onClick={advance}>{NEXT[active.status].label[active.kind]}</Button>
+          {gpsMode === 'sim' && <Button variant="soft" className="block" disabled={simRunning} onClick={() => simulateTo(target, active.status === 'on_trip' ? toPoints(active.meta.route) : null)}><Icon name="play" size={16} /> {simRunning ? 'Sedang berjalan…' : `Simulasi jalan ke ${active.status === 'on_trip' ? 'tujuan' : 'titik jemput'}`}</Button>}
+          <Button className="block mt" loading={busy} onClick={() => advance()}>{NEXT[active.status].label[active.kind]}</Button>
           {active.status !== 'on_trip' && <button className="link danger center block mt" onClick={cancelActive}>Lepas pesanan</button>}
+          {active.kind === 'transport' && <button className="link danger center block mt" onClick={() => setStopOpen(true)}>Penumpang bermasalah? Hentikan perjalanan</button>}
         </div>
       )}
 
@@ -293,6 +337,7 @@ function DriverHome() {
           <div className="offer">
             <div className="offer-head"><span>{SERVICE_UI[offer.order.service]?.icon} Order baru • {offer.order.serviceName}</span><span className="countdown">{left}s</span></div>
             <div className="offer-price">{rupiah(offer.order.driverEarning)}<small>pendapatanmu</small></div>
+            <p className="small">Penumpang: <b>{offer.order.customer?.name}</b> {offer.order.customer?.rating ? `• ⭐ ${offer.order.customer.rating}` : '• pengguna baru'}</p>
             <p className="small muted">{offer.distanceToPickupKm} km ke titik jemput • perjalanan {offer.order.distanceKm} km • {offer.order.paymentMethod === 'cash' ? 'TUNAI' : 'ProjekPay'}</p>
             <RouteLines pickup={offer.order.pickup} destination={offer.order.destination} />
             <div className="row gap">
@@ -304,18 +349,76 @@ function DriverHome() {
         </div>
       )}
 
+      <Sheet open={pinOpen} onClose={() => setPinOpen(false)} title="Masukkan PIN penumpang">
+        <form onSubmit={(e) => { e.preventDefault(); advance(pin); }}>
+          <p className="muted small">Minta penumpang menyebutkan 4 digit PIN dari aplikasinya. Ini memastikan kamu membawa penumpang yang benar.</p>
+          <input className="otp-input" inputMode="numeric" autoFocus maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} placeholder="••••" />
+          <Button className="block mt" loading={busy} disabled={pin.length !== 4}>Mulai perjalanan</Button>
+        </form>
+      </Sheet>
+
+      <Sheet open={stopOpen} onClose={() => setStopOpen(false)} title="Hentikan perjalanan">
+        <form onSubmit={stopTrip}>
+          <p className="muted small">Gunakan hanya jika penumpang membahayakan atau melanggar aturan (mabuk, mengancam, kekerasan, minta melanggar lalu lintas). Dana penumpang dikembalikan dan laporanmu ditinjau tim Projek. Jika kamu dalam bahaya, tekan SOS.</p>
+          <Field label="Apa yang terjadi?"><textarea value={stopF.reason} onChange={(e) => setStopF({ ...stopF, reason: e.target.value })} required minLength={5} maxLength={500} rows={3} /></Field>
+          <label className="check-row"><input type="checkbox" checked={stopF.blockOther} onChange={(e) => setStopF({ ...stopF, blockOther: e.target.checked })} /> Jangan pertemukan saya dengan penumpang ini lagi</label>
+          <Button variant="danger" className="block mt" loading={busy}>Hentikan & laporkan</Button>
+        </form>
+      </Sheet>
+
+      <Sheet open={!!rateFor} onClose={() => setRateFor(null)} title="Nilai penumpang">
+        <div className="center">
+          <p>Bagaimana penumpang <b>{rateFor?.customer?.name}</b>?</p>
+          <Stars value={stars} onChange={setStars} size={36} />
+          <Button className="block mt" loading={busy} disabled={!stars} onClick={ratePassenger}>Kirim</Button>
+        </div>
+      </Sheet>
+
       <Sheet open={menu} onClose={() => setMenu(false)} title="Akun Driver">
         <p><b>{user?.name}</b><br /><span className="muted">{user?.phone}</span></p>
         <p className="small">{d.vehicleName} • {d.plate} • {d.trips} trip • ⭐ {d.rating} ({d.ratingCount})</p>
         <Link className="btn btn-soft block" to="/driver/dompet?tab=topup">Top up dompet</Link>
+        <Link className="btn btn-soft block mt" to="/driver/dokumen">Dokumen kendaraan & identitas</Link>
+        <Link className="btn btn-soft block mt" to="/driver/laporan">Laporan keamanan</Link>
         <Button variant="danger" className="block mt" disabled={d.status === 'busy'} onClick={async () => { if (online) await api.post('/driver/online', { online: false }).catch(() => {}); logout(); }}>Keluar</Button>
       </Sheet>
     </div>
   );
 }
 
+const DOC_LABEL = { ktp: 'KTP', sim: 'SIM', stnk: 'STNK kendaraan', selfie: 'Foto diri (selfie)' };
+
+function Documents() {
+  const { api, user } = useSession();
+  const toast = useToast();
+  const docs = useLoad(() => api.get('/driver/documents'), []);
+  const [busy, setBusy] = useState(null);
+  const approved = user?.driver?.approved;
+  const upload = async (type, file) => {
+    setBusy(type);
+    try { docs.setData(await api.post('/driver/documents', { type, image: await resizeImage(file, 1600) })); toast('Dokumen diunggah', 'success'); }
+    catch (e) { toast(e.message, 'error'); } finally { setBusy(null); }
+  };
+  return (
+    <div className="page">
+      <Header title="Dokumen" />
+      <p className="muted small">Dokumen dipakai untuk verifikasi identitas demi keamanan penumpang. Hanya admin Projek yang bisa melihatnya.</p>
+      {docs.loading && !docs.data ? <Spinner /> : <ErrorBox error={docs.error} onRetry={docs.reload} />}
+      {docs.data?.map((d) => (
+        <div key={d.type} className="doc-row">
+          {d.url ? <img src={d.url} alt={DOC_LABEL[d.type]} /> : <span className="doc-empty"><Icon name="file" /></span>}
+          <span className="grow"><b>{DOC_LABEL[d.type]}</b><small className={d.uploaded ? 'green' : 'muted'}>{d.uploaded ? `Terunggah ${fmtDate(d.uploadedAt)}` : 'Belum diunggah'}</small></span>
+          {!approved && <PhotoInput label={d.uploaded ? 'Ganti' : 'Unggah'} disabled={!!busy} onPick={(f) => upload(d.type, f)} />}
+        </div>
+      ))}
+      {approved && <p className="small muted">Akun sudah terverifikasi. Hubungi admin untuk mengganti dokumen.</p>}
+    </div>
+  );
+}
+
 function DriverHistory() {
   const { api } = useSession();
+  const [report, setReport] = useState(null);
   const orders = useLoad(() => api.get('/orders?scope=history'), []);
   const wallet = useLoad(() => api.get('/wallet'), []);
   const [tab, setTab] = useState('orders');
@@ -327,9 +430,11 @@ function DriverHistory() {
         <div key={o.id} className="order-row">
           <span className="service-icon sm" style={{ background: SERVICE_UI[o.service]?.bg }}>{SERVICE_UI[o.service]?.icon}</span>
           <span className="grow"><b>{o.serviceName} • {o.customer?.name}</b><small className="muted ellipsis">{o.pickup?.name} → {o.destination?.name}</small><small className="muted">{fmtDate(o.createdAt)}{o.rating ? ` • ⭐ ${o.rating}` : ''}</small></span>
-          <span className="right"><b>{o.status === 'completed' ? rupiah(o.driverEarning) : '-'}</b><small className={`tag ${o.status === 'completed' ? 'green' : 'red'}`}>{statusLabel(o)}</small></span>
+          <span className="right"><b>{o.status === 'completed' ? rupiah(o.driverEarning) : '-'}</b><small className={`tag ${o.status === 'completed' ? 'green' : 'red'}`}>{statusLabel(o)}</small>
+            {o.status === 'completed' && <button className="link small" onClick={() => setReport(o)}>Laporkan</button>}</span>
         </div>
       )) : <Empty icon="🛵" title="Belum ada order" />)}
+      <ReportSheet open={!!report} onClose={() => setReport(null)} order={report} />
       {tab === 'wallet' && (wallet.data ? <><div className="wallet-hero"><small>Saldo dompet</small><h2>{rupiah(wallet.data.balance)}</h2></div><WalletHistory txs={wallet.data.transactions} /></> : <Spinner />)}
     </div>
   );

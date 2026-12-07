@@ -49,7 +49,23 @@ export function loadConfig(overrides = {}) {
     publicUrl: process.env.PUBLIC_URL || '',
     // OSRM-compatible routing server, e.g. https://router.project-osrm.org. Empty => straight-line estimate.
     routingUrl: (process.env.ROUTING_URL || '').replace(/\/$/, ''),
+    uploadDir: process.env.UPLOAD_DIR || path.join(dataDir, 'uploads'),
     ...overrides,
+    // Trip safety monitoring thresholds (see safety.js).
+    safety: {
+      trailIntervalMs: 4000, // store a breadcrumb at most every 4s per trip
+      crashSpeedKmh: 30, // moving at least this fast...
+      crashStopKmh: 3, // ...then (almost) stopped on the next fix => possible crash
+      stopMs: 5 * 60000, // stationary this long mid-trip => check in
+      stopRadiusM: 50,
+      deviationKm: 1, // this far off the planned route => check in
+      signalLostMs: 3 * 60000, // no GPS from the driver this long mid-trip => check in
+      checkTimeoutMs: 60000, // unanswered check-in => escalate to admin + emergency contacts
+      crashCheckTimeoutMs: 30000,
+      cooldownMs: 5 * 60000, // don't repeat the same kind of check on a trip within this window
+      tickMs: 15000,
+      ...(overrides.safety || {}),
+    },
   };
   if (!cfg.jwtSecret) cfg.jwtSecret = loadJwtSecret();
   return cfg;

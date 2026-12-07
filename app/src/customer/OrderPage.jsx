@@ -6,8 +6,20 @@ import Icon from '../components/Icon.jsx';
 import { Header, Button, Sheet, Spinner, ErrorBox, Stars, Avatar } from '../components/ui.jsx';
 import MapView, { toPoints } from '../components/MapView.jsx';
 import { PaymentDetail, RouteLines } from '../components/OrderBits.jsx';
+import { SosButton, SosSheet, ReportSheet } from '../components/Safety.jsx';
 
 const REASONS = ['Salah memasukkan lokasi', 'Driver terlalu jauh', 'Berubah pikiran', 'Menunggu terlalu lama'];
+
+/** Boarding PIN: the passenger reads it to the driver, proving they're in the right vehicle. */
+function PinCard({ o }) {
+  if (!o.pin || !['accepted', 'arrived'].includes(o.status)) return null;
+  return (
+    <div className="pin-card">
+      <div><b>PIN perjalanan</b><small>Sebutkan ke driver saat naik. Jangan naik jika plat/driver tidak sesuai aplikasi.</small></div>
+      <span className="pin-code">{o.pin}</span>
+    </div>
+  );
+}
 
 function DriverCard({ o, compact }) {
   const d = o.driver;
@@ -39,13 +51,15 @@ export default function OrderPage() {
   const [driverPos, setDriverPos] = useState(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [sosOpen, setSosOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [rating, setRating] = useState(0);
   const [review, setReview] = useState('');
   const [busy, setBusy] = useState(false);
   const ackKey = `projek.ack.${id}`;
   const [ack, setAck] = useState(() => !!sessionStorage.getItem(ackKey));
 
-  useSocketEvent('order:update', (o) => { if (o.id === Number(id)) { order.setData(o); if (['completed', 'cancelled', 'no_driver'].includes(o.status)) refreshUser().catch(() => {}); } });
+  useSocketEvent('order:update', (o) => { if (o.id === Number(id)) { order.setData(o); if (['completed', 'cancelled', 'no_driver', 'incident', 'stopped'].includes(o.status)) refreshUser().catch(() => {}); } });
   useSocketEvent('driver:location', (l) => { if (l.orderId === Number(id)) setDriverPos({ lat: l.lat, lng: l.lng }); });
   useEffect(() => { const t = setInterval(() => order.reload(), 15000); return () => clearInterval(t); }, [order.reload]);
 
@@ -63,10 +77,11 @@ export default function OrderPage() {
     catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
   const share = async () => {
-    const text = `Aku sedang dalam perjalanan ${o.serviceName} bersama ${o.driver?.name} (${o.driver?.plate}) menuju ${o.destination?.name}. Kode pesanan ${o.code}.`;
+    const url = o.shareToken ? `${window.location.origin}/lacak/${o.shareToken}` : '';
+    const text = `Aku sedang dalam perjalanan ${o.serviceName} bersama ${o.driver?.name} (${o.driver?.plate}) menuju ${o.destination?.name}. Pantau posisiku secara langsung:`;
     try {
-      if (navigator.share) await navigator.share({ title: 'Perjalanan Projek', text });
-      else { await navigator.clipboard.writeText(text); toast('Info perjalanan disalin'); }
+      if (navigator.share) await navigator.share({ title: 'Perjalanan Projek', text, url });
+      else { await navigator.clipboard.writeText(`${text} ${url}`); toast('Link lacak perjalanan disalin'); }
     } catch { /* user dismissed */ }
   };
 
@@ -95,6 +110,7 @@ export default function OrderPage() {
         <div className="found-head"><span className="big-check"><Icon name="check" size={36} stroke={3} /></span><h2>Driver ditemukan!</h2></div>
         <div className="found-body">
           <DriverCard o={o} />
+          <PinCard o={o} />
           <div className="row gap">
             <Link className="btn btn-soft grow" to={`/order/${o.id}/chat`}><Icon name="chat" size={18} /> Chat</Link>
             <a className="btn btn-soft grow" href={`tel:${o.driver.phone}`}><Icon name="phone" size={18} /> Telepon</a>
@@ -116,12 +132,16 @@ export default function OrderPage() {
     return (
       <div className="page tracking">
         <Header title={o.kind === 'transport' ? 'Perjalanan berlangsung' : 'Pesanan berlangsung'} onBack={() => nav('/')} />
+        <div className="map-holder">
+        <SosButton orderId={o.id} />
         <MapView height={340} markers={markers}
           route={o.status === 'on_trip' && toPoints(o.meta.route) ? toPoints(o.meta.route) : driverPos ? [driverPos, target] : toPoints(o.meta.route) || [o.pickup, o.destination]}
           fit={[driverPos, target].filter(Boolean)} fitKey={`${o.status}-${!!driverPos}`} />
+        </div>
         <div className="track-panel">
           <div className="status-pill">{statusLabel(o)}</div>
           <DriverCard o={o} compact />
+          <PinCard o={o} />
           <div className="track-info">
             <b>{o.status === 'on_trip' ? `Menuju ${o.kind === 'transport' ? 'tujuan' : 'alamatmu'}` : `Menuju ${o.kind === 'merchant' ? o.merchant?.name : 'titik jemput'}`}</b>
             <small className="muted">± {o.etaMin} menit • {o.distanceKm} km • {rupiah(o.total)} ({o.paymentMethod === 'wallet' ? 'ProjekPay' : 'Tunai'})</small>
@@ -136,10 +156,34 @@ export default function OrderPage() {
         <Sheet open={helpOpen} onClose={() => setHelpOpen(false)} title="Bantuan">
           <p className="muted">Kode pesanan: <b>{o.code}</b></p>
           <a className="btn btn-soft block" href={`tel:${o.driver.phone}`}><Icon name="phone" size={18} /> Hubungi driver</a>
-          <a className="btn btn-soft block mt" href="tel:112"><Icon name="help" size={18} /> Darurat (112)</a>
+          <Button variant="danger" className="block mt" onClick={() => { setHelpOpen(false); setSosOpen(true); }}><Icon name="shield" size={18} /> Darurat / SOS</Button>
+          <Button variant="soft" className="block mt" onClick={() => { setHelpOpen(false); setReportOpen(true); }}>Laporkan masalah</Button>
           {o.status !== 'on_trip' && <Button variant="danger" className="block mt" onClick={() => { setHelpOpen(false); setCancelOpen(true); }}>Batalkan pesanan</Button>}
         </Sheet>
         <CancelSheet open={cancelOpen} onClose={() => setCancelOpen(false)} onCancel={cancel} busy={busy} />
+        <SosSheet open={sosOpen} onClose={() => setSosOpen(false)} orderId={o.id} />
+        <ReportSheet open={reportOpen} onClose={() => setReportOpen(false)} order={o} />
+      </div>
+    );
+  }
+
+  // ---- frozen after an accident / emergency ----
+  if (o.status === 'incident') {
+    return (
+      <div className="page done">
+        <Header title="" onBack={() => nav('/')} />
+        <div className="empty-icon">🛡️</div>
+        <h2>Perjalanan dihentikan</h2>
+        <p className="muted center">Terjadi insiden pada perjalanan ini. Tim keamanan Projek sedang menangani dan akan menghubungimu.</p>
+        {o.paymentMethod === 'wallet' && <p className="center green">Dana {rupiah(o.total)} sudah dikembalikan ke ProjekPay.</p>}
+        <div className="dial-grid"><a href="tel:112"><b>112</b><small>Darurat</small></a><a href="tel:118"><b>118/119</b><small>Ambulans</small></a></div>
+        {o.driver && <div className="card"><DriverCard o={o} compact /></div>}
+        <div className="card small"><RouteLines pickup={o.pickup} destination={o.destination} /></div>
+        <div className="sticky-cta row gap">
+          <Link className="btn btn-soft grow" to="/laporan">Laporan saya</Link>
+          <Button variant="danger" className="grow" onClick={() => setSosOpen(true)}><Icon name="shield" size={18} /> SOS</Button>
+        </div>
+        <SosSheet open={sosOpen} onClose={() => setSosOpen(false)} orderId={o.id} />
       </div>
     );
   }
@@ -165,6 +209,8 @@ export default function OrderPage() {
           </div>
         ))}
         <p className="muted small center">{o.code} • {fmtDate(o.completedAt || o.createdAt)}</p>
+        {o.driver && <p className="center"><button className="link" onClick={() => setReportOpen(true)}>Ada masalah dengan perjalanan ini? Laporkan</button></p>}
+        <ReportSheet open={reportOpen} onClose={() => setReportOpen(false)} order={o} />
         <div className="sticky-cta"><Button className="block" onClick={() => nav('/')}>Selesai</Button></div>
       </div>
     );
@@ -177,6 +223,8 @@ export default function OrderPage() {
       <div className="empty-icon">{o.status === 'no_driver' ? '😔' : '🚫'}</div>
       <h2>{statusLabel(o)}</h2>
       <p className="muted center">{o.cancelReason}</p>
+      {o.status === 'stopped' && <p className="center small">Driver menghentikan perjalanan dan melaporkannya ke tim kami. Jika menurutmu tidak adil, <button className="link" onClick={() => setReportOpen(true)}>laporkan di sini</button>.</p>}
+      {o.status === 'stopped' && <ReportSheet open={reportOpen} onClose={() => setReportOpen(false)} order={o} />}
       {o.paymentMethod === 'wallet' && <p className="center green">Dana {rupiah(o.total)} sudah dikembalikan ke ProjekPay.</p>}
       <div className="card"><RouteLines pickup={o.pickup} destination={o.destination} /></div>
       <div className="sticky-cta"><Button className="block" onClick={() => nav(SERVICE_UI[o.service]?.to || '/')}>Pesan lagi</Button></div>

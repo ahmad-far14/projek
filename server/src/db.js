@@ -157,6 +157,67 @@ CREATE TABLE IF NOT EXISTS topups (
   paid_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_topups_user ON topups(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS order_locations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL REFERENCES orders(id),
+  lat REAL NOT NULL,
+  lng REAL NOT NULL,
+  speed_kmh REAL,
+  recorded_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_order_loc ON order_locations(order_id, id);
+
+CREATE TABLE IF NOT EXISTS incidents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER REFERENCES orders(id),
+  reporter_id INTEGER REFERENCES users(id),
+  reporter_role TEXT,
+  type TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','auto')),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','handling','claim','resolved')),
+  lat REAL,
+  lng REAL,
+  description TEXT,
+  police_report_no TEXT,
+  hospital TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents(status, id);
+CREATE INDEX IF NOT EXISTS idx_incidents_order ON incidents(order_id);
+
+CREATE TABLE IF NOT EXISTS incident_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  incident_id INTEGER NOT NULL REFERENCES incidents(id),
+  author_id INTEGER REFERENCES users(id),
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS incident_photos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  incident_id INTEGER NOT NULL REFERENCES incidents(id),
+  uploader_id INTEGER REFERENCES users(id),
+  file TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS driver_documents (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  type TEXT NOT NULL CHECK (type IN ('ktp','sim','stnk','selfie')),
+  file TEXT NOT NULL,
+  uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (user_id, type)
+);
+
+CREATE TABLE IF NOT EXISTS user_blocks (
+  a_id INTEGER NOT NULL REFERENCES users(id),
+  b_id INTEGER NOT NULL REFERENCES users(id),
+  reason TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (a_id, b_id)
+);
 `;
 
 export function openDb(file) {
@@ -165,8 +226,23 @@ export function openDb(file) {
   db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
+  migrate(db);
   db._txDepth = 0;
   return db;
+}
+
+/** Additive column migrations for databases created by older versions. */
+const COLUMNS = {
+  users: ['emergency_name TEXT', 'emergency_phone TEXT', 'rating_sum INTEGER NOT NULL DEFAULT 0', 'rating_count INTEGER NOT NULL DEFAULT 0'],
+  orders: ['pin TEXT', 'pin_attempts INTEGER NOT NULL DEFAULT 0', 'share_token TEXT', 'driver_rating INTEGER', 'driver_review TEXT'],
+};
+
+function migrate(db) {
+  for (const [table, cols] of Object.entries(COLUMNS)) {
+    const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+    for (const def of cols) if (!have.has(def.split(' ')[0])) db.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`);
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_share ON orders(share_token)');
 }
 
 /** Run fn atomically. Re-entrant: nested calls join the outer transaction. */

@@ -11,7 +11,7 @@ export function fmtTime(s) {
   return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 }
 
-export const ACTIVE = ['searching', 'accepted', 'arrived', 'on_trip'];
+export const ACTIVE = ['searching', 'accepted', 'arrived', 'on_trip', 'incident'];
 
 const LABELS = {
   transport: { accepted: 'Driver menuju lokasi jemput', arrived: 'Driver sudah sampai di lokasi jemput', on_trip: 'Menuju tujuan' },
@@ -19,7 +19,8 @@ const LABELS = {
   delivery: { accepted: 'Driver menuju lokasi ambil barang', arrived: 'Driver mengambil paket', on_trip: 'Paket sedang diantar' },
 };
 export function statusLabel(o) {
-  const common = { searching: 'Mencari driver', completed: 'Selesai', cancelled: 'Dibatalkan', no_driver: 'Driver tidak ditemukan' };
+  const common = { searching: 'Mencari driver', completed: 'Selesai', cancelled: 'Dibatalkan', no_driver: 'Driver tidak ditemukan',
+    incident: 'Dihentikan – insiden', stopped: 'Dihentikan driver' };
   return common[o.status] || LABELS[o.kind]?.[o.status] || o.status;
 }
 
@@ -35,4 +36,4 @@ export const SERVICE_UI = {
   tiket: { icon: '🎟️', bg: '#FFEDE5', to: '/tiket' },
 };
 
-export const TX_LABEL = { topup: 'Top Up', payment: 'Pembayaran', refund: 'Refund', earning: 'Pendapatan', commission: 'Komisi', transfer_in: 'Terima', transfer_out: 'Bayar' };
+export const TX_LABEL = { topup: 'Top Up', payment: 'Pembayaran', refund: 'Refund', earning: 'Pendapatan', commission: 'Komisi', transfer_in: 'Terima', transfer_out: 'Bayar', compensation: 'Kompensasi' };

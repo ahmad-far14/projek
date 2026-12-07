@@ -35,7 +35,8 @@ export function userFromToken(token) {
 
 export function publicUser(u) {
   if (!u) return null;
-  const out = { id: u.id, name: u.name, phone: u.phone, email: u.email, role: u.role, balance: u.balance };
+  const out = { id: u.id, name: u.name, phone: u.phone, email: u.email, role: u.role, balance: u.balance,
+    emergencyContact: u.emergency_phone ? { name: u.emergency_name, phone: u.emergency_phone } : null };
   if (u.role === 'driver') {
     const d = ctx.db.prepare('SELECT * FROM drivers WHERE user_id = ?').get(u.id);
     if (d) out.driver = publicDriver(d);

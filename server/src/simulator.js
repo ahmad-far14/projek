@@ -43,14 +43,31 @@ const alive = (orderId, driverId) => {
   return running && o && o.driver_id === driverId && ['accepted', 'arrived', 'on_trip'].includes(o.status) ? o : null;
 };
 
-async function moveTo(driverId, orderId, target) {
+/** Points along a path, evenly spaced by distance, so the bot follows the planned road route. */
+function samplePath(path, n) {
+  const pts = path.map(([lat, lng]) => ({ lat, lng }));
+  const seg = pts.slice(1).map((p, i) => haversineKm(pts[i], p));
+  const total = seg.reduce((a, b) => a + b, 0);
+  if (!total) return [pts[pts.length - 1]];
+  const out = [];
+  for (let k = 1; k <= n; k++) {
+    let want = (total * k) / n, i = 0;
+    while (i < seg.length - 1 && want > seg[i]) { want -= seg[i]; i++; }
+    const f = seg[i] ? Math.min(1, want / seg[i]) : 1;
+    out.push({ lat: pts[i].lat + (pts[i + 1].lat - pts[i].lat) * f, lng: pts[i].lng + (pts[i + 1].lng - pts[i].lng) * f });
+  }
+  return out;
+}
+
+async function moveTo(driverId, orderId, target, route = null) {
   const d = ctx.db.prepare('SELECT lat, lng FROM drivers WHERE user_id = ?').get(driverId);
+  const path = Array.isArray(route) && route.length >= 2 ? [[d.lat, d.lng], ...route, [target.lat, target.lng]] : [[d.lat, d.lng], [target.lat, target.lng]];
   const km = haversineKm(d, target);
   const steps = Math.max(6, Math.min(25, Math.round(km * 4)));
-  for (let i = 1; i <= steps; i++) {
+  for (const p of samplePath(path, steps)) {
     await sleep(1200);
     if (!alive(orderId, driverId)) return false;
-    updateDriverLocation(driverId, { lat: d.lat + ((target.lat - d.lat) * i) / steps, lng: d.lng + ((target.lng - d.lng) * i) / steps });
+    updateDriverLocation(driverId, p);
   }
   return true;
 }
@@ -65,7 +82,8 @@ async function drive(driverId, orderId) {
     await sleep(3000);
   }
   if (!(o = alive(orderId, driverId))) return;
-  if (o.status === 'arrived') advanceOrder(orderId, user, 'on_trip');
-  if (!(await moveTo(driverId, orderId, { lat: o.dest_lat, lng: o.dest_lng }))) return;
+  if (o.status === 'arrived') advanceOrder(orderId, user, 'on_trip', { pin: o.pin });
+  const route = JSON.parse(o.meta || '{}').route;
+  if (!(await moveTo(driverId, orderId, { lat: o.dest_lat, lng: o.dest_lng }, route))) return;
   if (alive(orderId, driverId)) advanceOrder(orderId, user, 'completed');
 }

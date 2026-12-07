@@ -5,6 +5,7 @@ import { rupiah, statusLabel, fmtDate, ACTIVE } from '../lib/format.js';
 import Icon from '../components/Icon.jsx';
 import { Button, Field, Logo, ErrorBox, Spinner } from '../components/ui.jsx';
 import MapView from '../components/MapView.jsx';
+import { Incidents, IncidentDetail, IncidentAlarm, DriverDocs } from './Incidents.jsx';
 
 export default function AdminApp() {
   return (
@@ -50,7 +51,7 @@ function AdminLogin() {
 
 function Layout() {
   const { user, logout } = useSession();
-  const links = [['', 'grid', 'Dashboard'], ['orders', 'receipt', 'Pesanan'], ['drivers', 'car', 'Driver'], ['users', 'users', 'Pelanggan'], ['promos', 'tag', 'Promo'], ['merchants', 'store', 'Merchant']];
+  const links = [['', 'grid', 'Dashboard'], ['orders', 'receipt', 'Pesanan'], ['incidents', 'shield', 'Insiden'], ['drivers', 'car', 'Driver'], ['users', 'users', 'Pelanggan'], ['promos', 'tag', 'Promo'], ['merchants', 'store', 'Merchant']];
   return (
     <div className="admin">
       <aside>
@@ -61,9 +62,12 @@ function Layout() {
         <button className="link" onClick={logout}><Icon name="logout" size={16} /> Keluar</button>
       </aside>
       <main>
+        <IncidentAlarm />
         <Routes>
           <Route path="" element={<Dashboard />} />
           <Route path="orders" element={<Orders />} />
+          <Route path="incidents" element={<Incidents />} />
+          <Route path="incidents/:id" element={<IncidentDetail />} />
           <Route path="drivers" element={<Users role="driver" />} />
           <Route path="users" element={<Users role="customer" />} />
           <Route path="promos" element={<Promos />} />
@@ -81,6 +85,8 @@ function Dashboard() {
   const live = useLoad(() => api.get('/admin/drivers/live'), []);
   const active = useLoad(() => api.get('/admin/orders'), []);
   useSocketEvent('order:update', () => { stats.reload(); active.reload(); });
+  useSocketEvent('incident:new', () => stats.reload());
+  useSocketEvent('incident:update', () => stats.reload());
   useSocketEvent('driver:location', (d) => live.setData((list) => {
     const l = (list || []).filter((x) => x.id !== d.driverId);
     if (d.status === 'offline' || d.lat == null) return l;
@@ -97,6 +103,7 @@ function Dashboard() {
         <div className="kpis">
           <Kpi label="Order hari ini" value={s.ordersToday} />
           <Kpi label="Order aktif" value={s.ordersActive} />
+          <Kpi label="Insiden terbuka" value={s.incidentsOpen} warn={s.incidentsOpen > 0} to="/admin/incidents" />
           <Kpi label="Selesai hari ini" value={s.completedToday} />
           <Kpi label="GMV hari ini" value={rupiah(s.gmvToday)} />
           <Kpi label="Pendapatan platform" value={rupiah(s.revenueToday)} />
@@ -124,7 +131,10 @@ function Dashboard() {
   );
 }
 
-const Kpi = ({ label, value, warn }) => <div className={`kpi ${warn ? 'warn' : ''}`}><small>{label}</small><b>{value}</b></div>;
+const Kpi = ({ label, value, warn, to }) => {
+  const nav = useNavigate();
+  return <div className={`kpi ${warn ? 'warn' : ''} ${to ? 'clickable' : ''}`} onClick={to ? () => nav(to) : undefined}><small>{label}</small><b>{value}</b></div>;
+};
 
 function Orders() {
   const { api } = useSession();
@@ -170,6 +180,7 @@ function Users({ role }) {
   const { api } = useSession();
   const toast = useToast();
   const [q, setQ] = useState('');
+  const [docsFor, setDocsFor] = useState(null);
   const list = useLoad(() => api.get(`/admin/users?role=${role}&q=${encodeURIComponent(q)}`), [role, q]);
   const patch = async (u, body) => { try { await api.patch(`/admin/users/${u.id}`, body); list.reload(); toast('Tersimpan'); } catch (e) { toast(e.message, 'error'); } };
   return (
@@ -186,7 +197,9 @@ function Users({ role }) {
                   <td>{u.driver.vehicleType === 'bike' ? '🛵' : '🚗'} {u.driver.vehicleName} • {u.driver.plate}</td>
                   <td><span className={`tag ${u.driver.status === 'offline' ? '' : u.driver.status === 'busy' ? 'blue' : 'green'}`}>{u.driver.status}</span></td>
                   <td>⭐ {u.driver.rating} ({u.driver.ratingCount})</td>
-                  <td>{u.driver.approved ? <button className="link" onClick={() => patch(u, { approved: false })}>Cabut</button> : <Button className="sm" onClick={() => patch(u, { approved: true })}>Setujui</Button>}</td>
+                  <td>{u.driver.approved ? <button className="link" onClick={() => patch(u, { approved: false })}>Cabut</button> : <Button className="sm" onClick={() => patch(u, { approved: true })}>Setujui</Button>}
+                    <button className="link small" onClick={() => setDocsFor(docsFor === u.id ? null : u.id)}>Dokumen</button>
+                    {docsFor === u.id && <DriverDocs userId={u.id} />}</td>
                 </>}
                 <td className={u.balance < 0 ? 'red' : ''}>{rupiah(u.balance)}</td>
                 <td><button className={`link ${u.isActive ? 'danger' : ''}`} onClick={() => patch(u, { isActive: !u.isActive })}>{u.isActive ? 'Nonaktifkan' : 'Aktifkan'}</button></td>

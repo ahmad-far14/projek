@@ -17,6 +17,7 @@ import Promo from './Promo.jsx';
 import Account from './Account.jsx';
 import { Pulsa, Tagihan, Tiket } from './Digital.jsx';
 import Search from './Search.jsx';
+import { SafetyCheckHost, IncidentList, IncidentPage, TrackPage } from '../components/Safety.jsx';
 
 const DEFAULT_ADDRESS = { name: 'Jl. Melati Raya No. 10', address: 'Jl. Melati Raya No. 10, Menteng, Jakarta Pusat', lat: -6.201, lng: 106.844 };
 const AddressCtx = createContext(null);
@@ -58,6 +59,9 @@ export default function CustomerApp() {
         <div className="app">
           <Routes>
             <Route path="/welcome" element={<Welcome />} />
+            <Route path="/lacak/:token" element={<TrackPage />} />
+            <Route path="/laporan" element={<Guard><IncidentList /></Guard>} />
+            <Route path="/laporan/:id" element={<Guard><IncidentPage /></Guard>} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/lupa-sandi" element={<ForgotPassword />} />
@@ -80,6 +84,7 @@ export default function CustomerApp() {
             <Route path="/tiket" element={<Guard><Tiket /></Guard>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          <SafetyCheckHost />
         </div>
       </AddressProvider>
     </SessionProvider>

@@ -20,6 +20,9 @@ import walletRoutes from './routes/wallet.js';
 import digitalRoutes from './routes/digital.js';
 import adminRoutes from './routes/admin.js';
 import paymentRoutes from './routes/payments.js';
+import safetyRoutes, { trackRoutes } from './routes/safety.js';
+import { serveFile } from './files.js';
+import { startSafetyMonitor, stopSafetyMonitor } from './safety.js';
 
 /** Create the first admin from ADMIN_PHONE / ADMIN_PASSWORD when no admin exists (production setup). */
 function bootstrapAdmin(config) {
@@ -41,7 +44,11 @@ export async function createServer(overrides = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '100kb' }));
+  // Photo uploads (incident evidence, driver documents) get a larger body limit than the rest of the API.
+  const UPLOAD_PATHS = [/^\/api\/safety\/incidents\/\d+\/photos$/, /^\/api\/admin\/incidents\/\d+\/photos$/, /^\/api\/driver\/documents$/];
+  const jsonSmall = express.json({ limit: '100kb' });
+  const jsonLarge = express.json({ limit: '5mb' });
+  app.use((req, res, next) => (UPLOAD_PATHS.some((re) => re.test(req.path)) ? jsonLarge : jsonSmall)(req, res, next));
   app.use((_req, res, next) => {
     res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin' });
     next();
@@ -56,6 +63,9 @@ export async function createServer(overrides = {}) {
   app.use('/api/digital', digitalRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/payments', paymentRoutes);
+  app.use('/api/safety', safetyRoutes);
+  app.use('/api/track', trackRoutes);
+  app.get('/api/files/:name', serveFile);
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Endpoint tidak ditemukan')));
 
   // Serve the built PWA (customer "/", driver "/driver", admin "/admin") with SPA fallback.
@@ -67,6 +77,7 @@ export async function createServer(overrides = {}) {
   // eslint-disable-next-line no-unused-vars
   app.use((err, _req, res, _next) => {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Ukuran data terlalu besar' });
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Format JSON tidak valid' });
     console.error(err);
     res.status(500).json({ error: 'Terjadi kesalahan pada server' });
@@ -75,6 +86,7 @@ export async function createServer(overrides = {}) {
   const server = http.createServer(app);
   initRealtime(server);
   resumeSearches();
+  startSafetyMonitor();
   if (config.simulator) startSimulator();
   if (config.production) {
     const warn = [];
@@ -95,6 +107,7 @@ export async function createServer(overrides = {}) {
     },
     async close() {
       stopSimulator();
+      stopSafetyMonitor();
       shutdownMatching();
       ctx.io?.close();
       await new Promise((r) => server.close(() => r()));

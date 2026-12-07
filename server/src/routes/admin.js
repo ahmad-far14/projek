@@ -2,9 +2,14 @@ import { Router } from 'express';
 import { ctx } from '../ctx.js';
 import { requireAuth, publicDriver } from '../auth.js';
 import { bad, conflict, int, notFound, oneOf, str } from '../errors.js';
-import { serializeOrder, getOrderRow, cancelByCustomer } from '../orders.js';
+import { serializeOrder, getOrderRow, cancelByCustomer, freezeOrder } from '../orders.js';
 import { SERVICES } from '../pricing.js';
-import { emitToUser } from '../realtime.js';
+import { emitToUser, emitAdmins } from '../realtime.js';
+import { serializeIncident, incidentDetail, addNote, addIncidentPhoto, blockPair } from '../safety.js';
+import { postTx } from '../wallet.js';
+import { tx } from '../db.js';
+import { signedUrl } from '../files.js';
+import { DOC_TYPES } from './driver.js';
 
 const r = Router();
 r.use(requireAuth('admin'));
@@ -20,6 +25,7 @@ r.get('/stats', (_req, res) => {
     driversPending: one(`SELECT COUNT(*) n FROM drivers WHERE approved = 0`).n,
     ordersToday: one(`SELECT COUNT(*) n FROM orders WHERE ${today}`).n,
     ordersActive: one(`SELECT COUNT(*) n FROM orders WHERE status IN ('searching','accepted','arrived','on_trip')`).n,
+    incidentsOpen: one(`SELECT COUNT(*) n FROM incidents WHERE status != 'resolved'`).n,
     completedToday: one(`SELECT COUNT(*) n FROM orders WHERE status = 'completed' AND ${today}`).n,
     gmvToday: one(`SELECT COALESCE(SUM(total),0) n FROM orders WHERE status = 'completed' AND ${today}`).n,
     revenueToday: one(`SELECT COALESCE(SUM(CASE WHEN driver_id IS NULL THEN 0 ELSE total - items_total - driver_earning END),0) n
@@ -34,7 +40,7 @@ r.get('/orders', (req, res) => {
   let sql = 'SELECT * FROM orders WHERE 1=1';
   if (req.query.status) { sql += ' AND status = ?'; params.push(String(req.query.status)); }
   if (req.query.service) { sql += ' AND service = ?'; params.push(String(req.query.service)); }
-  res.json(ctx.db.prepare(sql + ' ORDER BY id DESC LIMIT 200').all(...params).map(serializeOrder));
+  res.json(ctx.db.prepare(sql + ' ORDER BY id DESC LIMIT 200').all(...params).map((o) => serializeOrder(o, 'admin')));
 });
 
 r.post('/orders/:id/cancel', (req, res) => {
@@ -74,11 +80,127 @@ r.patch('/users/:id', (req, res) => {
     ctx.db.prepare('UPDATE users SET is_active = ? WHERE id = ?').run(req.body.isActive ? 1 : 0, id);
   }
   if (req.body.approved !== undefined && u.role === 'driver') {
+    if (req.body.approved) {
+      const have = ctx.db.prepare('SELECT COUNT(*) n FROM driver_documents WHERE user_id = ?').get(id).n;
+      const d = ctx.db.prepare('SELECT approved FROM drivers WHERE user_id = ?').get(id);
+      if (!d.approved && have < DOC_TYPES.length) throw conflict('Dokumen driver belum lengkap (KTP, SIM, STNK, foto diri)');
+    }
     ctx.db.prepare('UPDATE drivers SET approved = ? WHERE user_id = ?').run(req.body.approved ? 1 : 0, id);
     if (!req.body.approved) ctx.db.prepare(`UPDATE drivers SET status = 'offline' WHERE user_id = ? AND status = 'online'`).run(id);
     emitToUser(id, 'toast', { message: req.body.approved ? 'Akun driver kamu sudah diverifikasi. Selamat bekerja!' : 'Verifikasi akun driver dicabut' });
   }
   res.json({ ok: true });
+});
+
+r.get('/users/:id/documents', (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const rows = ctx.db.prepare('SELECT * FROM driver_documents WHERE user_id = ?').all(id);
+  res.json(DOC_TYPES.map((type) => {
+    const d = rows.find((x) => x.type === type);
+    return { type, uploaded: !!d, uploadedAt: d?.uploaded_at ?? null, url: d ? signedUrl(d.file) : null };
+  }));
+});
+
+// ---------------------------------------------------------------- incidents (safety console)
+
+const incidentRow = (id) => {
+  const i = ctx.db.prepare('SELECT * FROM incidents WHERE id = ?').get(id);
+  if (!i) throw notFound('Insiden tidak ditemukan');
+  return i;
+};
+const party = (id) => {
+  if (!id) return null;
+  const u = ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+  return u && { id: u.id, name: u.name, phone: u.phone, role: u.role, isActive: !!u.is_active,
+    emergencyContact: u.emergency_phone ? { name: u.emergency_name, phone: u.emergency_phone } : null };
+};
+const pushIncident = (id) => {
+  const data = serializeIncident(ctx.db.prepare('SELECT * FROM incidents WHERE id = ?').get(id));
+  emitAdmins('incident:update', data);
+  return data;
+};
+
+r.get('/incidents', (req, res) => {
+  const q = req.query.status;
+  const where = q === 'open' ? `WHERE status != 'resolved'` : q ? 'WHERE status = ?' : '';
+  const params = q && q !== 'open' ? [oneOf(q, 'Status', ['handling', 'claim', 'resolved'])] : [];
+  res.json(ctx.db.prepare(`SELECT * FROM incidents ${where} ORDER BY CASE status WHEN 'resolved' THEN 1 ELSE 0 END, id DESC LIMIT 200`)
+    .all(...params).map(serializeIncident));
+});
+
+r.get('/incidents/:id', (req, res) => {
+  const inc = incidentRow(int(req.params.id, 'id', { min: 1 }));
+  const o = inc.order_id ? getOrderRow(inc.order_id) : null;
+  const out = incidentDetail(inc, { admin: true });
+  out.order = o ? serializeOrder(o, 'admin') : null;
+  out.customer = party(o?.customer_id ?? (inc.reporter_role === 'customer' ? inc.reporter_id : null));
+  out.driver = party(o?.driver_id ?? (inc.reporter_role === 'driver' ? inc.reporter_id : null));
+  out.trail = o ? ctx.db.prepare('SELECT lat, lng, speed_kmh AS speed, recorded_at AS t FROM order_locations WHERE order_id = ? ORDER BY id').all(o.id) : [];
+  out.messages = o ? ctx.db.prepare(`SELECT m.body, m.created_at AS createdAt, u.name AS sender FROM messages m JOIN users u ON u.id = m.sender_id
+    WHERE m.order_id = ? ORDER BY m.id`).all(o.id) : [];
+  out.compensations = ctx.db.prepare(`SELECT t.amount, t.description, t.created_at AS createdAt, u.name FROM transactions t
+    JOIN users u ON u.id = t.user_id WHERE t.type = 'compensation' AND t.ref = ? ORDER BY t.id`).all(`INC-${inc.id}`);
+  res.json(out);
+});
+
+const STATUS_LABEL = { open: 'Baru', handling: 'Sedang ditangani', claim: 'Proses klaim/asuransi', resolved: 'Selesai' };
+
+r.patch('/incidents/:id', (req, res) => {
+  const inc = incidentRow(int(req.params.id, 'id', { min: 1 }));
+  const status = oneOf(req.body.status, 'Status', Object.keys(STATUS_LABEL));
+  ctx.db.prepare(`UPDATE incidents SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(status, inc.id);
+  addNote(inc.id, req.user.id, `Status diubah menjadi "${STATUS_LABEL[status]}".`);
+  if (inc.reporter_id) emitToUser(inc.reporter_id, 'toast', { message: `Laporan #${inc.id}: ${STATUS_LABEL[status]}` });
+  const o = inc.order_id ? getOrderRow(inc.order_id) : null;
+  for (const uid of new Set([o?.customer_id, o?.driver_id, inc.reporter_id].filter(Boolean))) {
+    emitToUser(uid, 'incident:status', { id: inc.id, orderId: inc.order_id, status });
+  }
+  res.json(pushIncident(inc.id));
+});
+
+r.post('/incidents/:id/notes', (req, res) => {
+  const inc = incidentRow(int(req.params.id, 'id', { min: 1 }));
+  addNote(inc.id, req.user.id, str(req.body.body, 'Catatan', { min: 2, max: 2000 }));
+  pushIncident(inc.id);
+  res.status(201).json(incidentDetail(incidentRow(inc.id), { admin: true }));
+});
+
+r.post('/incidents/:id/photos', (req, res) => {
+  res.status(201).json(addIncidentPhoto(req.user, int(req.params.id, 'id', { min: 1 }), req.body?.image, { admin: true }));
+});
+
+r.post('/incidents/:id/freeze', (req, res) => {
+  const inc = incidentRow(int(req.params.id, 'id', { min: 1 }));
+  if (!inc.order_id || !freezeOrder(inc.order_id, 'Dibekukan admin karena insiden')) throw conflict('Pesanan tidak sedang berjalan');
+  addNote(inc.id, req.user.id, 'Pesanan dibekukan oleh admin.');
+  res.json(pushIncident(inc.id));
+});
+
+// Goodwill / insurance payout to a party of the trip, credited to their ProjekPay wallet.
+r.post('/incidents/:id/compensate', (req, res) => {
+  const inc = incidentRow(int(req.params.id, 'id', { min: 1 }));
+  const o = inc.order_id ? getOrderRow(inc.order_id) : null;
+  const userId = int(req.body.userId, 'Penerima', { min: 1 });
+  if (!o || (o.customer_id !== userId && o.driver_id !== userId)) throw bad('Penerima harus penumpang atau driver pesanan ini');
+  const amount = int(req.body.amount, 'Nominal', { min: 1000, max: 10000000 });
+  const note = str(req.body.note, 'Keterangan', { max: 200, optional: true });
+  tx(ctx.db, () => {
+    postTx(userId, 'compensation', amount, `Kompensasi insiden #${inc.id}${note ? ` — ${note}` : ''}`, `INC-${inc.id}`);
+    addNote(inc.id, req.user.id, `Kompensasi Rp${amount.toLocaleString('id-ID')} ke ${party(userId).name}${note ? ` (${note})` : ''}.`);
+  });
+  emitToUser(userId, 'wallet:update', {});
+  emitToUser(userId, 'toast', { message: 'Kompensasi dari Projek telah masuk ke ProjekPay kamu' });
+  res.json(pushIncident(inc.id));
+});
+
+// Never match these two again (suspending an account stays available via PATCH /users/:id).
+r.post('/incidents/:id/block', (req, res) => {
+  const inc = incidentRow(int(req.params.id, 'id', { min: 1 }));
+  const o = inc.order_id ? getOrderRow(inc.order_id) : null;
+  if (!o?.driver_id) throw bad('Insiden ini tidak melibatkan driver');
+  blockPair(o.customer_id, o.driver_id, `Insiden #${inc.id}`);
+  addNote(inc.id, req.user.id, 'Penumpang dan driver tidak akan dipertemukan lagi.');
+  res.json(pushIncident(inc.id));
 });
 
 r.get('/drivers/live', (_req, res) => {

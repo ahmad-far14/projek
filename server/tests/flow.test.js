@@ -1,4 +1,6 @@
 import { test, before, after } from 'node:test';
+import os from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { io as ioc } from 'socket.io-client';
 import { createServer } from '../src/index.js';
@@ -36,6 +38,9 @@ const once = (s, ev, pred = () => true, ms = 5000) => new Promise((res, rej) => 
 });
 const balance = (id) => ctx.db.prepare('SELECT balance FROM users WHERE id = ?').get(id).balance;
 
+// Minimal PNG (signature + padding) used as an uploaded photo.
+export const PNG = 'data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200)]).toString('base64');
+
 const HOME = { name: 'Jl. Melati Raya No. 10', address: 'Menteng', lat: -6.2010, lng: 106.8440 };
 const RSU = { name: 'RSU Esnawan Antariksa', address: 'Halim', lat: -6.2560, lng: 106.8790 };
 
@@ -43,7 +48,8 @@ let C, D, A; // customer, bike driver, admin sessions
 let dSock, cSock;
 
 before(async () => {
-  srv = await createServer({ dbFile: ':memory:', offerTimeoutMs: 1500, searchTimeoutMs: 3000, retryMs: 200, simulator: false, jwtSecret: 'test-secret' });
+  srv = await createServer({ dbFile: ':memory:', offerTimeoutMs: 1500, searchTimeoutMs: 3000, retryMs: 200, simulator: false, jwtSecret: 'test-secret',
+    uploadDir: path.join(os.tmpdir(), `projek-test-uploads-${process.pid}`) });
   base = `http://localhost:${await srv.listen(0)}`;
   ctx.db.prepare(`UPDATE drivers SET status = 'offline'`).run(); // only our test driver will be online
   C = await login(DEMO.customer);
@@ -102,6 +108,10 @@ test('full ride lifecycle: wallet + promo, dispatch, tracking, chat, completion,
 
   const offer = await offerP;
   assert.equal(offer.order.id, order.id);
+  // the boarding PIN is only ever shown to the passenger
+  assert.match(order.pin, /^\d{4}$/);
+  assert.equal(offer.order.pin, undefined);
+  assert.equal(offer.order.customer.phone, null);
 
   const acceptedP = once(cSock, 'order:update', (o) => o.id === order.id && o.status === 'accepted');
   const acc = await api(`/api/driver/offers/${order.id}/accept`, { token: D.token, method: 'POST' });
@@ -127,8 +137,18 @@ test('full ride lifecycle: wallet + promo, dispatch, tracking, chat, completion,
   // driver can't go offline while busy
   assert.equal((await api('/api/driver/online', { token: D.token, method: 'POST', body: { online: false } })).status, 409);
 
+  // starting the trip needs the passenger's PIN
+  assert.equal(accepted.pin, order.pin);
+  assert.equal((await api(`/api/driver/orders/${order.id}`, { token: D.token })).data.pin, undefined);
   for (const s of ['arrived', 'on_trip', 'completed']) {
-    const r = await api(`/api/driver/orders/${order.id}/status`, { token: D.token, method: 'POST', body: { status: s } });
+    if (s === 'on_trip') {
+      assert.equal((await api(`/api/driver/orders/${order.id}/status`, { token: D.token, method: 'POST', body: { status: s } })).status, 400);
+      const wrong = order.pin === '0000' ? '1111' : '0000';
+      const w = await api(`/api/driver/orders/${order.id}/status`, { token: D.token, method: 'POST', body: { status: s, pin: wrong } });
+      assert.equal(w.status, 400);
+      assert.match(w.data.error, /Sisa 4/);
+    }
+    const r = await api(`/api/driver/orders/${order.id}/status`, { token: D.token, method: 'POST', body: { status: s, pin: order.pin } });
     assert.equal(r.status, 200, JSON.stringify(r.data));
     assert.equal(r.data.status, s);
   }
@@ -242,6 +262,20 @@ test('driver registration needs admin approval', async () => {
   assert.equal(r.status, 201);
   assert.equal(r.data.user.driver.plate, 'B 1 ABC');
   assert.equal((await api('/api/driver/online', { token: r.data.token, method: 'POST', body: { online: true, lat: -6.2, lng: 106.84 } })).status, 403);
+  // admin can't approve until KTP, SIM, STNK and selfie are uploaded
+  assert.equal((await api(`/api/admin/users/${r.data.user.id}`, { token: A.token, method: 'PATCH', body: { approved: true } })).status, 409);
+  assert.equal((await api('/api/driver/documents', { token: r.data.token, method: 'POST', body: { type: 'ktp', image: 'data:image/png;base64,' + Buffer.from('<?php evil').toString('base64') } })).status, 400);
+  for (const type of ['ktp', 'sim', 'stnk', 'selfie']) {
+    const up = await api('/api/driver/documents', { token: r.data.token, method: 'POST', body: { type, image: PNG } });
+    assert.equal(up.status, 201, JSON.stringify(up.data));
+  }
+  const docs = (await api(`/api/admin/users/${r.data.user.id}/documents`, { token: A.token })).data;
+  assert.ok(docs.every((d) => d.uploaded));
+  const file = await fetch(base + docs[0].url);
+  assert.equal(file.status, 200);
+  assert.equal(file.headers.get('content-type'), 'image/png');
+  assert.equal((await fetch(base + docs[0].url.replace(/sig=[^&]+/, 'sig=AAAA'))).status, 403);
+  assert.equal((await fetch(base + '/api/files/..%2F..%2Fprojek.db?exp=9999999999&sig=x')).status, 404);
   assert.equal((await api(`/api/admin/users/${r.data.user.id}`, { token: A.token, method: 'PATCH', body: { approved: true } })).status, 200);
   assert.equal((await api('/api/driver/online', { token: r.data.token, method: 'POST', body: { online: true, lat: -6.2, lng: 106.84 } })).status, 200);
   const stats = (await api('/api/admin/stats', { token: A.token })).data;

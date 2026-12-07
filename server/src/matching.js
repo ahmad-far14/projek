@@ -27,8 +27,9 @@ export function findCandidates(order, skip = new Set()) {
   const svc = SERVICES[order.service];
   const rows = ctx.db.prepare(
     `SELECT d.*, u.name FROM drivers d JOIN users u ON u.id = d.user_id
-     WHERE d.status = 'online' AND d.approved = 1 AND u.is_active = 1 AND d.vehicle_type = ? AND d.lat IS NOT NULL`
-  ).all(svc.vehicle);
+     WHERE d.status = 'online' AND d.approved = 1 AND u.is_active = 1 AND d.vehicle_type = ? AND d.lat IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.a_id = ? AND b.b_id = d.user_id) OR (b.b_id = ? AND b.a_id = d.user_id))`
+  ).all(svc.vehicle, order.customer_id, order.customer_id);
   const pickup = { lat: order.pickup_lat, lng: order.pickup_lng };
   return rows
     .filter((d) => !skip.has(d.user_id))
@@ -79,7 +80,7 @@ function tryNext(orderId) {
 }
 
 function offerPayload(orderId, cur) {
-  return { order: serializeOrder(getOrderRow(orderId)), expiresAt: cur.expiresAt, timeoutMs: ctx.config.offerTimeoutMs, distanceToPickupKm: cur.distanceKm };
+  return { order: serializeOrder(getOrderRow(orderId), 'driver'), expiresAt: cur.expiresAt, timeoutMs: ctx.config.offerTimeoutMs, distanceToPickupKm: cur.distanceKm };
 }
 
 export function getOfferForDriver(driverId) {

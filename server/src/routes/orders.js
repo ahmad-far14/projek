@@ -8,7 +8,9 @@ import { emitToUser } from '../realtime.js';
 const r = Router();
 r.use(requireAuth());
 
-const ACTIVE = `('searching','accepted','arrived','on_trip')`;
+// An order frozen by an incident stays "active" for both parties until the incident is resolved.
+const ACTIVE_SQL = `(status IN ('searching','accepted','arrived','on_trip') OR (status = 'incident' AND EXISTS (
+  SELECT 1 FROM incidents i WHERE i.order_id = orders.id AND i.status != 'resolved')))`;
 
 r.post('/estimate', requireAuth('customer'), async (req, res) => {
   const services = (Array.isArray(req.body.services) ? req.body.services : [req.body.service]).slice(0, 6);
@@ -27,15 +29,15 @@ r.post('/', requireAuth('customer'), async (req, res) => {
 
 r.get('/', (req, res) => {
   const col = req.user.role === 'driver' ? 'driver_id' : 'customer_id';
-  const scope = req.query.scope === 'active' ? `AND status IN ${ACTIVE}` : req.query.scope === 'history' ? `AND status NOT IN ${ACTIVE}` : '';
+  const scope = req.query.scope === 'active' ? `AND ${ACTIVE_SQL}` : req.query.scope === 'history' ? `AND NOT ${ACTIVE_SQL}` : '';
   const rows = ctx.db.prepare(`SELECT * FROM orders WHERE ${col} = ? ${scope} ORDER BY id DESC LIMIT 100`).all(req.user.id);
-  res.json(rows.map(serializeOrder));
+  res.json(rows.map((o) => serializeOrder(o, req.user.role)));
 });
 
 r.get('/:id', (req, res) => {
   const o = getOrderRow(int(req.params.id, 'id', { min: 1 }));
   assertParticipant(o, req.user);
-  res.json(serializeOrder(o));
+  res.json(serializeOrder(o, req.user.role));
 });
 
 r.post('/:id/cancel', requireAuth('customer'), (req, res) => {
@@ -59,7 +61,7 @@ r.post('/:id/messages', (req, res) => {
   const o = getOrderRow(int(req.params.id, 'id', { min: 1 }));
   assertParticipant(o, req.user);
   if (req.user.role === 'admin') throw bad('Admin tidak bisa mengirim chat');
-  if (!['accepted', 'arrived', 'on_trip'].includes(o.status)) throw conflict('Chat hanya tersedia selama pesanan berlangsung');
+  if (!['accepted', 'arrived', 'on_trip', 'incident'].includes(o.status)) throw conflict('Chat hanya tersedia selama pesanan berlangsung');
   const body = str(req.body?.body, 'Pesan', { max: 500 });
   const info = ctx.db.prepare('INSERT INTO messages (order_id, sender_id, body) VALUES (?,?,?)').run(o.id, req.user.id, body);
   const msg = msgOut(ctx.db.prepare('SELECT * FROM messages WHERE id = ?').get(info.lastInsertRowid));

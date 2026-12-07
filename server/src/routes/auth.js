@@ -85,6 +85,13 @@ r.patch('/me', requireAuth(), (req, res) => {
   const email = str(req.body.email, 'Email', { max: 100, optional: true });
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Format email tidak valid');
   ctx.db.prepare('UPDATE users SET name = ?, email = ? WHERE id = ?').run(name, email, req.user.id);
+  if (req.body.emergencyPhone !== undefined) {
+    // Emergency contact: alerted by SMS/WhatsApp when the user presses SOS or is in an accident.
+    const ePhone = req.body.emergencyPhone ? phone(req.body.emergencyPhone, 'No. HP kontak darurat') : null;
+    if (ePhone && ePhone === req.user.phone) throw bad('Kontak darurat harus nomor orang lain');
+    const eName = ePhone ? str(req.body.emergencyName, 'Nama kontak darurat', { min: 2, max: 60 }) : null;
+    ctx.db.prepare('UPDATE users SET emergency_name = ?, emergency_phone = ? WHERE id = ?').run(eName, ePhone, req.user.id);
+  }
   res.json({ user: publicUser(ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id)) });
 });
 
