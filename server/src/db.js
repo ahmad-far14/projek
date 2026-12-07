@@ -218,6 +218,101 @@ CREATE TABLE IF NOT EXISTS user_blocks (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (a_id, b_id)
 );
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER REFERENCES users(id),
+  action TEXT NOT NULL,
+  detail TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Paket hemat: prepaid bundles that discount transport fares for a period.
+CREATE TABLE IF NOT EXISTS sub_plans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  description TEXT,
+  services TEXT NOT NULL,              -- comma separated service keys, e.g. 'ride' or 'ride,car'
+  price INTEGER NOT NULL,
+  duration_days INTEGER NOT NULL,
+  discount_type TEXT NOT NULL CHECK (discount_type IN ('percent','flat')),
+  discount_value INTEGER NOT NULL,
+  max_discount INTEGER,                -- per trip cap (percent plans)
+  quota INTEGER,                       -- trips per period, NULL = unlimited
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- A purchased plan. Terms are copied from the plan so later plan edits never change what was bought.
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  plan_id INTEGER NOT NULL REFERENCES sub_plans(id),
+  name TEXT NOT NULL,
+  services TEXT NOT NULL,
+  discount_type TEXT NOT NULL,
+  discount_value INTEGER NOT NULL,
+  max_discount INTEGER,
+  quota INTEGER,
+  used INTEGER NOT NULL DEFAULT 0,
+  price INTEGER NOT NULL,
+  starts_at TEXT NOT NULL,
+  ends_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','expired','cancelled')),
+  auto_renew INTEGER NOT NULL DEFAULT 0,
+  renewed_from INTEGER REFERENCES subscriptions(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_subs_user ON subscriptions(user_id, status);
+
+-- Antar-jemput rutin: a prepaid weekly schedule (e.g. home -> school on weekdays) with a regular driver.
+CREATE TABLE IF NOT EXISTS commutes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  service TEXT NOT NULL,
+  pickup_name TEXT, pickup_address TEXT, pickup_lat REAL NOT NULL, pickup_lng REAL NOT NULL,
+  dest_name TEXT, dest_address TEXT, dest_lat REAL NOT NULL, dest_lng REAL NOT NULL,
+  days TEXT NOT NULL,                  -- ISO weekdays '1,2,3,4,5' (1 = Senin)
+  go_time TEXT NOT NULL,               -- 'HH:MM' local time
+  return_time TEXT,                    -- NULL = one way
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  distance_km REAL NOT NULL,
+  eta_min INTEGER NOT NULL,
+  fare INTEGER NOT NULL,               -- per trip
+  discount INTEGER NOT NULL,           -- per trip
+  app_fee INTEGER NOT NULL,            -- per trip
+  price INTEGER NOT NULL,              -- per trip = fare + app_fee - discount
+  driver_earning INTEGER NOT NULL,     -- per trip
+  trips INTEGER NOT NULL,
+  total INTEGER NOT NULL,
+  route TEXT,
+  notes TEXT,
+  preferred_driver_id INTEGER REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled','ended')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_commutes_user ON commutes(user_id);
+
+CREATE TABLE IF NOT EXISTS commute_trips (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  commute_id INTEGER NOT NULL REFERENCES commutes(id),
+  leg TEXT NOT NULL CHECK (leg IN ('go','return')),
+  trip_date TEXT NOT NULL,
+  scheduled_at INTEGER NOT NULL,       -- epoch ms of the pickup time
+  price INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled','ordered','skipped','failed','cancelled')),
+  order_id INTEGER REFERENCES orders(id),
+  note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_commute_trips_due ON commute_trips(status, scheduled_at);
 `;
 
 export function openDb(file) {
@@ -233,8 +328,9 @@ export function openDb(file) {
 
 /** Additive column migrations for databases created by older versions. */
 const COLUMNS = {
-  users: ['emergency_name TEXT', 'emergency_phone TEXT', 'rating_sum INTEGER NOT NULL DEFAULT 0', 'rating_count INTEGER NOT NULL DEFAULT 0'],
-  orders: ['pin TEXT', 'pin_attempts INTEGER NOT NULL DEFAULT 0', 'share_token TEXT', 'driver_rating INTEGER', 'driver_review TEXT'],
+  users: ['is_root INTEGER NOT NULL DEFAULT 0', 'emergency_name TEXT', 'emergency_phone TEXT', 'rating_sum INTEGER NOT NULL DEFAULT 0', 'rating_count INTEGER NOT NULL DEFAULT 0'],
+  orders: ['pin TEXT', 'pin_attempts INTEGER NOT NULL DEFAULT 0', 'share_token TEXT', 'driver_rating INTEGER', 'driver_review TEXT',
+    'subscription_id INTEGER REFERENCES subscriptions(id)', 'commute_trip_id INTEGER REFERENCES commute_trips(id)'],
 };
 
 function migrate(db) {

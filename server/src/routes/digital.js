@@ -59,6 +59,7 @@ function billFor(type, number) {
 }
 
 function digitalOrder(user, service, total, meta, items) {
+  if (SERVICES[service].enabled === false) throw bad(`${SERVICES[service].name} sedang tidak tersedia`);
   const code = newOrderCode();
   const id = tx(ctx.db, () => {
     const res = ctx.db.prepare(`INSERT INTO orders (code, service, customer_id, status, items_total, total, payment_method, meta, completed_at)

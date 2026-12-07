@@ -11,9 +11,10 @@ import { expireOrder, getOrderRow, serializeOrder } from './orders.js';
 
 const searches = new Map(); // orderId -> { tried:Set, exclude:Set, current, retryTimer, startedAt }
 
-export function startMatching(orderId, { exclude = [] } = {}) {
+export function startMatching(orderId, { exclude = [], timeoutMs } = {}) {
   if (searches.has(orderId)) return;
-  searches.set(orderId, { tried: new Set(), exclude: new Set(exclude), current: null, retryTimer: null, startedAt: Date.now() });
+  searches.set(orderId, { tried: new Set(), exclude: new Set(exclude), current: null, retryTimer: null, startedAt: Date.now(),
+    timeoutMs: timeoutMs || ctx.config.searchTimeoutMs });
   tryNext(orderId);
 }
 
@@ -31,11 +32,14 @@ export function findCandidates(order, skip = new Set()) {
        AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.a_id = ? AND b.b_id = d.user_id) OR (b.b_id = ? AND b.a_id = d.user_id))`
   ).all(svc.vehicle, order.customer_id, order.customer_id);
   const pickup = { lat: order.pickup_lat, lng: order.pickup_lng };
+  // Antar-jemput rutin: the customer's regular driver is asked first when available nearby.
+  let preferred = null;
+  try { preferred = JSON.parse(order.meta || '{}').preferredDriverId ?? null; } catch { /* ignore */ }
   return rows
     .filter((d) => !skip.has(d.user_id))
     .map((d) => ({ ...d, distanceKm: haversineKm(pickup, { lat: d.lat, lng: d.lng }) }))
     .filter((d) => d.distanceKm <= ctx.config.searchRadiusKm)
-    .sort((a, b) => a.distanceKm - b.distanceKm);
+    .sort((a, b) => (b.user_id === preferred) - (a.user_id === preferred) || a.distanceKm - b.distanceKm);
 }
 
 function tryNext(orderId) {
@@ -46,7 +50,7 @@ function tryNext(orderId) {
   const order = getOrderRow(orderId);
   if (!order || order.status !== 'searching') return stopMatching(orderId);
 
-  if (Date.now() - s.startedAt >= ctx.config.searchTimeoutMs) {
+  if (Date.now() - s.startedAt >= s.timeoutMs) {
     stopMatching(orderId);
     expireOrder(orderId);
     return;
@@ -57,7 +61,7 @@ function tryNext(orderId) {
   if (!cands.length) {
     // Everyone nearby has been asked: start a new round after a short pause.
     s.tried.clear();
-    const remaining = ctx.config.searchTimeoutMs - (Date.now() - s.startedAt);
+    const remaining = s.timeoutMs - (Date.now() - s.startedAt);
     s.retryTimer = setTimeout(() => tryNext(orderId), Math.max(10, Math.min(ctx.config.retryMs, remaining)));
     return;
   }
@@ -120,7 +124,9 @@ export function onDriverAvailable() {
 }
 
 export function resumeSearches() {
-  for (const { id } of ctx.db.prepare(`SELECT id FROM orders WHERE status = 'searching'`).all()) startMatching(id);
+  for (const { id, commute_trip_id: trip } of ctx.db.prepare(`SELECT id, commute_trip_id FROM orders WHERE status = 'searching'`).all()) {
+    startMatching(id, trip ? { timeoutMs: (ctx.settings.subscription.commuteLeadMin + 10) * 60000 } : {});
+  }
 }
 
 export function shutdownMatching() {

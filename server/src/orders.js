@@ -8,6 +8,7 @@ import { postTx } from './wallet.js';
 import { publicDriver } from './auth.js';
 import { emitToUser, emitAdmins } from './realtime.js';
 import { startMatching, stopMatching, onDriverAvailable } from './matching.js';
+import { bestSubscription } from './subscriptions.js';
 
 export const CANCELLABLE = ['searching', 'accepted', 'arrived'];
 const FLOW = { accepted: 'arrived', arrived: 'on_trip', on_trip: 'completed' };
@@ -65,6 +66,7 @@ export function serializeOrder(o, viewer = 'admin') {
     completedAt: o.completed_at,
     cancelledAt: o.cancelled_at,
     hasPin: !!o.pin,
+    subscription: o.subscription_id ? { id: o.subscription_id, name: db.prepare('SELECT name FROM subscriptions WHERE id = ?').get(o.subscription_id)?.name } : null,
     items: db.prepare('SELECT name, price, qty, note FROM order_items WHERE order_id = ?').all(o.id),
   };
   if (viewer === 'customer' || isAdmin) {
@@ -106,6 +108,7 @@ export async function quote(customerId, body) {
   const serviceKey = String(body?.service || '');
   const svc = getService(serviceKey);
   if (svc.kind === 'digital') throw bad('Gunakan menu digital untuk layanan ini');
+  if (svc.enabled === false) throw bad(`${svc.name} sedang tidak tersedia`);
   const db = ctx.db;
 
   let pickup;
@@ -155,11 +158,17 @@ export async function quote(customerId, body) {
     const promo = db.prepare('SELECT * FROM promos WHERE code = ?').get(promoCode);
     discount = evaluatePromo(promo, serviceKey, subtotal);
   }
+  // Paket hemat applies automatically to the fare unless a promo code is used instead.
+  let subscription = null;
+  if (!promoCode && body.useSubscription !== false) {
+    const best = bestSubscription(customerId, serviceKey, fare);
+    if (best) { discount = best.discount; subscription = { id: best.sub.id, name: best.sub.name }; }
+  }
   const total = subtotal + appFee - discount;
   const driverEarning = Math.round((fare * (1 - ctx.config.commissionRate)) / 100) * 100;
 
   return { service: serviceKey, serviceName: svc.name, vehicle: svc.vehicle, pickup, destination, merchant, items,
-    distanceKm, etaMin: eta, fare, itemsTotal, appFee, discount, promoCode, total, driverEarning, route: route.geometry };
+    distanceKm, etaMin: eta, fare, itemsTotal, appFee, discount, promoCode, subscription, total, driverEarning, route: route.geometry };
 }
 
 export async function createOrder(customer, body) {
@@ -190,14 +199,19 @@ export async function createOrder(customer, body) {
   const orderId = tx(db, () => {
     const r = db.prepare(`INSERT INTO orders (code, service, customer_id, merchant_id, status,
       pickup_name, pickup_address, pickup_lat, pickup_lng, dest_name, dest_address, dest_lat, dest_lng,
-      distance_km, eta_min, fare, items_total, app_fee, discount, total, driver_earning, payment_method, promo_code, notes, meta, pin, share_token)
-      VALUES (?,?,?,?, 'searching', ?,?,?,?, ?,?,?,?, ?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      distance_km, eta_min, fare, items_total, app_fee, discount, total, driver_earning, payment_method, promo_code, notes, meta, pin, share_token, subscription_id)
+      VALUES (?,?,?,?, 'searching', ?,?,?,?, ?,?,?,?, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       code, q.service, customer.id, q.merchant?.id ?? null,
       q.pickup.name, q.pickup.address, q.pickup.lat, q.pickup.lng,
       q.destination.name, q.destination.address, q.destination.lat, q.destination.lng,
       q.distanceKm, q.etaMin, q.fare, q.itemsTotal, q.appFee, q.discount, q.total, q.driverEarning,
-      paymentMethod, q.promoCode, notes, JSON.stringify(meta), pin, shareToken);
+      paymentMethod, q.promoCode, notes, JSON.stringify(meta), pin, shareToken, q.subscription?.id ?? null);
     const id = Number(r.lastInsertRowid);
+    if (q.subscription) {
+      const u = db.prepare(`UPDATE subscriptions SET used = used + 1 WHERE id = ? AND status = 'active' AND ends_at > datetime('now')
+        AND (quota IS NULL OR used < quota)`).run(q.subscription.id);
+      if (u.changes !== 1) throw bad('Kuota paket hemat sudah habis');
+    }
     const ins = db.prepare('INSERT INTO order_items (order_id, product_id, name, price, qty, note) VALUES (?,?,?,?,?,?)');
     for (const it of q.items) ins.run(id, it.productId, it.name, it.price, it.qty, it.note);
     if (q.promoCode) {
@@ -214,9 +228,33 @@ export async function createOrder(customer, body) {
   return serializeOrder(order, 'customer');
 }
 
+/**
+ * Create an order that was already paid for (an antar-jemput rutin trip). The trip price is the
+ * order total, so the normal refund path (cancel / no driver / incident) returns it to the wallet.
+ */
+export function createPrepaidOrder(p, { searchTimeoutMs } = {}) {
+  const db = ctx.db;
+  const svc = SERVICES[p.service];
+  const pin = svc.kind === 'transport' ? String(crypto.randomInt(0, 10000)).padStart(4, '0') : null;
+  const r = db.prepare(`INSERT INTO orders (code, service, customer_id, status,
+    pickup_name, pickup_address, pickup_lat, pickup_lng, dest_name, dest_address, dest_lat, dest_lng,
+    distance_km, eta_min, fare, items_total, app_fee, discount, total, driver_earning, payment_method, notes, meta, pin, share_token, commute_trip_id)
+    VALUES (?,?,?, 'searching', ?,?,?,?, ?,?,?,?, ?,?,?,0,?,?,?,?, 'wallet', ?,?,?,?,?)`).run(
+    newOrderCode(), p.service, p.customerId,
+    p.pickup.name, p.pickup.address, p.pickup.lat, p.pickup.lng,
+    p.destination.name, p.destination.address, p.destination.lat, p.destination.lng,
+    p.distanceKm, p.etaMin, p.fare, p.appFee, p.discount, p.total, p.driverEarning,
+    p.notes ?? null, JSON.stringify(p.meta || {}), pin, crypto.randomBytes(16).toString('hex'), p.commuteTripId ?? null);
+  const id = Number(r.lastInsertRowid);
+  emitOrder(getOrderRow(id));
+  startMatching(id, { timeoutMs: searchTimeoutMs });
+  return id;
+}
+
 function releaseFunds(o, reason) {
   if (o.payment_method === 'wallet' && o.total > 0) postTx(o.customer_id, 'refund', o.total, `Pengembalian dana ${SERVICES[o.service].name}`, o.code);
   if (o.promo_code) ctx.db.prepare('UPDATE promos SET used = MAX(used - 1, 0) WHERE code = ?').run(o.promo_code);
+  if (o.subscription_id) ctx.db.prepare('UPDATE subscriptions SET used = MAX(used - 1, 0) WHERE id = ?').run(o.subscription_id);
   if (o.driver_id) ctx.db.prepare(`UPDATE drivers SET status = 'online' WHERE user_id = ? AND status = 'busy'`).run(o.driver_id);
   ctx.db.prepare(`UPDATE orders SET cancel_reason = ?, cancelled_at = datetime('now') WHERE id = ?`).run(reason, o.id);
 }
@@ -306,6 +344,9 @@ export function advanceOrder(orderId, driverUser, next, { pin } = {}) {
     if (next === 'completed') {
       settle(o);
       ctx.db.prepare(`UPDATE drivers SET status = 'online', trips = trips + 1 WHERE user_id = ?`).run(o.driver_id);
+      // Antar-jemput rutin: the first driver who completes a trip becomes the regular driver.
+      if (o.commute_trip_id) ctx.db.prepare(`UPDATE commutes SET preferred_driver_id = COALESCE(preferred_driver_id, ?)
+        WHERE id = (SELECT commute_id FROM commute_trips WHERE id = ?)`).run(o.driver_id, o.commute_trip_id);
     }
   });
   emitOrder(getOrderRow(o.id));

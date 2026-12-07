@@ -18,7 +18,7 @@ r.post('/estimate', requireAuth('customer'), async (req, res) => {
   for (const service of services) {
     const q = await quote(req.user.id, { ...req.body, service });
     out.push({ service: q.service, serviceName: q.serviceName, vehicle: q.vehicle, distanceKm: q.distanceKm, etaMin: q.etaMin,
-      fare: q.fare, itemsTotal: q.itemsTotal, appFee: q.appFee, discount: q.discount, promoCode: q.promoCode, total: q.total, route: q.route });
+      fare: q.fare, itemsTotal: q.itemsTotal, appFee: q.appFee, discount: q.discount, promoCode: q.promoCode, subscription: q.subscription, total: q.total, route: q.route });
   }
   res.json(out);
 });

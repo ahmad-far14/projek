@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useSession, useToast } from '../lib/session.jsx';
-import { Button, Field, Logo, ErrorBox } from '../components/ui.jsx';
+import { Button, Field, Logo, BrandName, ErrorBox } from '../components/ui.jsx';
 import { useOtp, OtpField } from '../components/Otp.jsx';
 
 export function Login() {
@@ -22,7 +22,7 @@ export function Login() {
   };
   return (
     <div className="auth-page">
-      <div className="auth-hero"><Logo size={64} /><h1>Projek</h1><p>Masuk untuk mulai pesan</p></div>
+      <div className="auth-hero"><Logo size={64} /><h1><BrandName /></h1><p>Masuk untuk mulai pesan</p></div>
       <form className="auth-form" onSubmit={submit}>
         <ErrorBox error={err} />
         <Field label="Nomor HP"><input inputMode="tel" autoComplete="tel" placeholder="08xxxxxxxxxx" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} required /></Field>
@@ -55,7 +55,7 @@ export function Register() {
   };
   return (
     <div className="auth-page">
-      <div className="auth-hero"><Logo size={64} /><h1>Daftar Projek</h1><p>{otp.sent ? 'Verifikasi nomor HP' : 'Gratis, cuma butuh 1 menit'}</p></div>
+      <div className="auth-hero"><Logo size={64} /><h1>Daftar <BrandName /></h1><p>{otp.sent ? 'Verifikasi nomor HP' : 'Gratis, cuma butuh 1 menit'}</p></div>
       <form className="auth-form" onSubmit={submit}>
         <ErrorBox error={err} />
         {!otp.sent ? (

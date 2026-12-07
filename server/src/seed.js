@@ -6,6 +6,7 @@ import { tx } from './db.js';
 // Demo accounts (development only). All share the password DEMO_PASSWORD.
 export const DEMO_PASSWORD = 'projek123';
 export const DEMO = {
+  root: '081100000009', // platform owner: settings, theme, admins
   admin: '081100000000',
   customer: '081234567890',
   driverBike: '081300000001', // Budi Santoso – motor, for manual testing in the driver app
@@ -123,6 +124,14 @@ export function seed(db) {
     for (const p of PROMOS) addPromo.run(...p);
   });
   return true;
+}
+
+/** Dev only: make sure a demo root account exists (also for databases seeded before root existed). */
+export function ensureDemoRoot(db) {
+  if (db.prepare('SELECT 1 FROM users WHERE is_root = 1').get()) return;
+  const existing = db.prepare('SELECT id FROM users WHERE phone = ?').get(DEMO.root);
+  if (existing) db.prepare(`UPDATE users SET role = 'admin', is_root = 1 WHERE id = ?`).run(existing.id);
+  else db.prepare(`INSERT INTO users (name, phone, password_hash, role, is_root) VALUES ('Root Projek', ?, ?, 'admin', 1)`).run(DEMO.root, hashPassword(DEMO_PASSWORD));
 }
 
 // `node src/seed.js --reset` deletes the dev database so it is re-seeded on next start.

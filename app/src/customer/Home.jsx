@@ -3,8 +3,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useSession, useLoad, useSocketEvent } from '../lib/session.jsx';
 import { rupiah, SERVICE_UI, statusLabel } from '../lib/format.js';
 import Icon from '../components/Icon.jsx';
-import { Logo } from '../components/ui.jsx';
+import { Logo, BrandName } from '../components/ui.jsx';
 import PlacePicker from '../components/PlacePicker.jsx';
+import { useSettings } from '../lib/theme.js';
 import { BottomNav, useAddress } from './CustomerApp.jsx';
 
 const HOME_SERVICES = [
@@ -43,11 +44,12 @@ export default function Home() {
   useEffect(() => { const t = setInterval(() => setBanner((b) => (b + 1) % BANNERS.length), 4000); return () => clearInterval(t); }, []);
   useSocketEvent('order:update', () => { active.reload(); refreshUser().catch(() => {}); });
 
+  const { services: enabled, features } = useSettings();
   const b = BANNERS[banner];
   return (
     <div className="page with-nav">
       <div className="home-head">
-        <div className="brand"><Logo size={34} /><span>Projek</span></div>
+        <div className="brand"><Logo size={34} /><span><BrandName /></span></div>
         <Link to="/pesanan" className="icon-btn white" aria-label="Notifikasi"><Icon name="bell" />{active.data?.length > 0 && <i className="badge-dot" />}</Link>
       </div>
       <div className="home-card">
@@ -79,9 +81,18 @@ export default function Home() {
       )}
 
       <div className="services-grid">
-        {HOME_SERVICES.map(([k, n, s]) => <ServiceTile key={k} k={k} name={n} sub={s} />)}
+        {HOME_SERVICES.filter(([k]) => enabled?.[k] !== false).map(([k, n, s]) => <ServiceTile key={k} k={k} name={n} sub={s} />)}
         <Link to="/layanan" className="service"><span className="service-icon" style={{ background: '#F1F3F5' }}>•••</span><span className="service-name">Lainnya</span></Link>
       </div>
+
+      {(features?.commute || features?.plans) && (
+        <Link to={`/langganan${features.commute ? '?tab=antar' : ''}`} className="home-sub">
+          <span className="ic">🚸</span>
+          <span className="grow"><b>{features.commute ? 'Antar-jemput rutin' : 'Paket hemat'}</b>
+            <small className="muted">{features.commute ? 'Jadwal tetap ke sekolah/kantor, driver tetap, lebih hemat' : 'Langganan bulanan, diskon tiap perjalanan'}</small></span>
+          <Icon name="chevron" size={18} />
+        </Link>
+      )}
 
       <button className="search-bar" onClick={() => nav('/search')}><Icon name="search" size={18} /><span>Cari layanan, makanan, toko…</span></button>
 
@@ -102,7 +113,7 @@ export default function Home() {
         ))}
       </div>
 
-      <div className="section-head"><h3>Promo Projek</h3><Link to="/promo">Lihat semua</Link></div>
+      <div className="section-head"><h3>Promo <BrandName /></h3><Link to="/promo">Lihat semua</Link></div>
       <div className="h-scroll">
         {(promos.data || []).map((p) => (
           <Link key={p.code} to="/promo" className="promo-mini"><b>{p.title}</b><small>Kode: {p.code}</small></Link>

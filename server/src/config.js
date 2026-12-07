@@ -39,6 +39,10 @@ export function loadConfig(overrides = {}) {
     allowSimulation: process.env.ALLOW_SIMULATION ? process.env.ALLOW_SIMULATION === '1' : process.env.NODE_ENV !== 'production',
     adminPhone: process.env.ADMIN_PHONE || '',
     adminPassword: process.env.ADMIN_PASSWORD || '',
+    rootPhone: process.env.ROOT_PHONE || '',
+    rootPassword: process.env.ROOT_PASSWORD || '',
+    tzOffsetMin: num(process.env.TZ_OFFSET_MIN, 420), // schedules are in local time (WIB = UTC+7)
+    subTickMs: num(process.env.SUB_TICK_MS, 30000), // subscription expiry/renewal & commute dispatch check
     // OTP: in development the code is also returned in the API response so it can be tested without SMS.
     exposeOtp: process.env.EXPOSE_OTP ? process.env.EXPOSE_OTP === '1' : process.env.NODE_ENV !== 'production',
     smsProvider: process.env.SMS_PROVIDER || 'log', // 'log' | 'fonnte'

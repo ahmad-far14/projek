@@ -3,9 +3,11 @@ import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import { SessionProvider, useSession, useLoad, useSocketEvent, useToast } from '../lib/session.jsx';
 import { rupiah, statusLabel, fmtDate, ACTIVE } from '../lib/format.js';
 import Icon from '../components/Icon.jsx';
-import { Button, Field, Logo, ErrorBox, Spinner } from '../components/ui.jsx';
+import { Button, Field, Logo, BrandName, ErrorBox, Spinner } from '../components/ui.jsx';
 import MapView from '../components/MapView.jsx';
 import { Incidents, IncidentDetail, IncidentAlarm, DriverDocs } from './Incidents.jsx';
+import AdminSubscriptions from './Subscriptions.jsx';
+import { ThemeSettings, PlatformSettings, AdminAccounts, AuditLog } from './Root.jsx';
 
 export default function AdminApp() {
   return (
@@ -39,7 +41,7 @@ function AdminLogin() {
   return (
     <div className="admin-login">
       <form className="card" onSubmit={submit}>
-        <div className="row gap"><Logo size={40} white={false} /><h2>Projek Admin</h2></div>
+        <div className="row gap"><Logo size={40} white={false} /><h2><BrandName suffix=" Admin" /></h2></div>
         <ErrorBox error={err} />
         <Field label="Nomor HP"><input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} required /></Field>
         <Field label="Kata sandi"><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required /></Field>
@@ -51,12 +53,18 @@ function AdminLogin() {
 
 function Layout() {
   const { user, logout } = useSession();
-  const links = [['', 'grid', 'Dashboard'], ['orders', 'receipt', 'Pesanan'], ['incidents', 'shield', 'Insiden'], ['drivers', 'car', 'Driver'], ['users', 'users', 'Pelanggan'], ['promos', 'tag', 'Promo'], ['merchants', 'store', 'Merchant']];
+  const links = [['', 'grid', 'Dashboard'], ['orders', 'receipt', 'Pesanan'], ['incidents', 'shield', 'Insiden'], ['drivers', 'car', 'Driver'], ['users', 'users', 'Pelanggan'],
+    ['langganan', 'calendar', 'Langganan'], ['promos', 'tag', 'Promo'], ['merchants', 'store', 'Merchant']];
+  const rootLinks = [['root/tema', 'palette', 'Tema & Brand'], ['root/pengaturan', 'settings', 'Pengaturan'], ['root/admin', 'key', 'Admin & Root'], ['root/log', 'history', 'Log aktivitas']];
   return (
     <div className="admin">
       <aside>
-        <div className="brand"><Logo size={30} white={false} /><b>Projek Admin</b></div>
+        <div className="brand"><Logo size={30} white={false} /><b><BrandName suffix={user?.isRoot ? ' Root' : ' Admin'} /></b></div>
         {links.map(([to, icon, label]) => <NavLink key={to} to={`/admin/${to}`} end><Icon name={icon} size={18} /> {label}</NavLink>)}
+        {user?.isRoot && <>
+          <small className="nav-label">Root</small>
+          {rootLinks.map(([to, icon, label]) => <NavLink key={to} to={`/admin/${to}`} end><Icon name={icon} size={18} /> {label}</NavLink>)}
+        </>}
         <div className="grow" />
         <small className="muted">{user?.name}</small>
         <button className="link" onClick={logout}><Icon name="logout" size={16} /> Keluar</button>
@@ -72,6 +80,13 @@ function Layout() {
           <Route path="users" element={<Users role="customer" />} />
           <Route path="promos" element={<Promos />} />
           <Route path="merchants" element={<Merchants />} />
+          <Route path="langganan" element={<AdminSubscriptions />} />
+          {user?.isRoot && <>
+            <Route path="root/tema" element={<ThemeSettings />} />
+            <Route path="root/pengaturan" element={<PlatformSettings />} />
+            <Route path="root/admin" element={<AdminAccounts />} />
+            <Route path="root/log" element={<AuditLog />} />
+          </>}
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Routes>
       </main>

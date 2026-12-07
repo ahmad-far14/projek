@@ -37,6 +37,7 @@ export function publicUser(u) {
   if (!u) return null;
   const out = { id: u.id, name: u.name, phone: u.phone, email: u.email, role: u.role, balance: u.balance,
     emergencyContact: u.emergency_phone ? { name: u.emergency_name, phone: u.emergency_phone } : null };
+  if (u.role === 'admin') out.isRoot = !!u.is_root;
   if (u.role === 'driver') {
     const d = ctx.db.prepare('SELECT * FROM drivers WHERE user_id = ?').get(u.id);
     if (d) out.driver = publicDriver(d);
@@ -70,6 +71,16 @@ export function requireAuth(...roles) {
     req.user = user;
     next();
   };
+}
+
+/** Root = the platform owner: an admin with `is_root`, who also manages settings, theme and admins. */
+export function requireRoot() {
+  const auth = requireAuth('admin');
+  return (req, res, next) => auth(req, res, (err) => {
+    if (err) return next(err);
+    if (!req.user.is_root) return next(new HttpError(403, 'Hanya root yang boleh mengakses menu ini'));
+    next();
+  });
 }
 
 // Simple in-memory brute-force limiter for login.

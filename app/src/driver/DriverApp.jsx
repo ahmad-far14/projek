@@ -3,7 +3,7 @@ import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { SessionProvider, useSession, useSocketEvent, useToast, useLoad } from '../lib/session.jsx';
 import { rupiah, statusLabel, fmtDate, SERVICE_UI } from '../lib/format.js';
 import Icon from '../components/Icon.jsx';
-import { Button, Field, Logo, ErrorBox, Header, Spinner, Empty, Avatar, Sheet, Stars } from '../components/ui.jsx';
+import { Button, Field, Logo, BrandName, ErrorBox, Header, Spinner, Empty, Avatar, Sheet, Stars } from '../components/ui.jsx';
 import { SafetyCheckHost, SosButton, EmergencyContactSheet, ReportSheet, IncidentList, IncidentPage, PhotoInput, resizeImage } from '../components/Safety.jsx';
 import MapView, { toPoints } from '../components/MapView.jsx';
 import Chat from '../components/Chat.jsx';
@@ -63,7 +63,7 @@ function DriverAuth() {
   };
   return (
     <div className="auth-page driver">
-      <div className="auth-hero"><Logo size={64} /><h1>Projek Driver</h1><p>{mode === 'login' ? 'Masuk untuk mulai narik' : 'Gabung jadi mitra driver'}</p></div>
+      <div className="auth-hero"><Logo size={64} /><h1><BrandName suffix=" Driver" /></h1><p>{mode === 'login' ? 'Masuk untuk mulai narik' : 'Gabung jadi mitra driver'}</p></div>
       <form className="auth-form" onSubmit={submit}>
         <div className="tabs"><button type="button" className={mode === 'login' ? 'on' : ''} onClick={() => { setMode('login'); otp.reset(); }}>Masuk</button><button type="button" className={mode === 'register' ? 'on' : ''} onClick={() => setMode('register')}>Daftar</button></div>
         <ErrorBox error={err} />
@@ -314,6 +314,7 @@ function DriverHome() {
       {active && (
         <div className="driver-panel">
           <div className="status-pill">{SERVICE_UI[active.service]?.icon} {active.serviceName} • {statusLabel(active)}</div>
+          {active.meta?.commute && <p className="tag orange">🚸 Antar-jemput rutin ({active.meta.commute.leg === 'go' ? 'berangkat' : 'pulang'}) • jemput jam {new Date(active.meta.commute.scheduledAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}. Sudah dibayar, jangan tagih tunai.</p>}
           <div className="driver-card compact">
             <Avatar name={active.customer.name} size={44} />
             <div className="grow"><b>{active.customer.name}</b><small className="muted">{active.code}{active.customer.rating ? ` • ⭐ ${active.customer.rating}` : ''}</small></div>
@@ -338,6 +339,7 @@ function DriverHome() {
           <div className="offer">
             <div className="offer-head"><span>{SERVICE_UI[offer.order.service]?.icon} Order baru • {offer.order.serviceName}</span><span className="countdown">{left}s</span></div>
             <div className="offer-price">{rupiah(offer.order.driverEarning)}<small>pendapatanmu</small></div>
+            {offer.order.meta?.commute && <p className="tag orange">🚸 Antar-jemput rutin • jemput jam {new Date(offer.order.meta.commute.scheduledAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}{offer.order.meta.preferredDriverId === user?.id ? ' • kamu driver tetapnya' : ''}</p>}
             <p className="small">Penumpang: <b>{offer.order.customer?.name}</b> {offer.order.customer?.rating ? `• ⭐ ${offer.order.customer.rating}` : '• pengguna baru'}</p>
             <p className="small muted">{offer.distanceToPickupKm} km ke titik jemput • perjalanan {offer.order.distanceKm} km • {offer.order.paymentMethod === 'cash' ? 'TUNAI' : 'ProjekPay'}</p>
             <RouteLines pickup={offer.order.pickup} destination={offer.order.destination} />

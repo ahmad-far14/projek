@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { ctx } from '../ctx.js';
 import { requireAuth, publicDriver } from '../auth.js';
-import { bad, conflict, int, notFound, oneOf, str } from '../errors.js';
+import { bad, conflict, forbidden, int, notFound, oneOf, str } from '../errors.js';
 import { serializeOrder, getOrderRow, cancelByCustomer, freezeOrder } from '../orders.js';
 import { SERVICES } from '../pricing.js';
 import { emitToUser, emitAdmins } from '../realtime.js';
@@ -10,6 +10,7 @@ import { postTx } from '../wallet.js';
 import { tx } from '../db.js';
 import { signedUrl } from '../files.js';
 import { DOC_TYPES } from './driver.js';
+import { audit } from '../settings.js';
 
 const r = Router();
 r.use(requireAuth('admin'));
@@ -71,6 +72,7 @@ r.patch('/users/:id', (req, res) => {
   const u = ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(id);
   if (!u) throw notFound();
   if (u.id === req.user.id) throw bad('Tidak bisa mengubah akun sendiri');
+  if (u.role === 'admin') throw forbidden('Akun admin hanya bisa diatur root lewat menu Admin & Root');
   if (req.body.isActive !== undefined) {
     if (!req.body.isActive && u.role === 'driver') {
       const d = ctx.db.prepare('SELECT status FROM drivers WHERE user_id = ?').get(id);
@@ -89,6 +91,7 @@ r.patch('/users/:id', (req, res) => {
     if (!req.body.approved) ctx.db.prepare(`UPDATE drivers SET status = 'offline' WHERE user_id = ? AND status = 'online'`).run(id);
     emitToUser(id, 'toast', { message: req.body.approved ? 'Akun driver kamu sudah diverifikasi. Selamat bekerja!' : 'Verifikasi akun driver dicabut' });
   }
+  audit(req.user.id, 'user.update', { id, isActive: req.body.isActive, approved: req.body.approved });
   res.json({ ok: true });
 });
 
@@ -187,6 +190,7 @@ r.post('/incidents/:id/compensate', (req, res) => {
   tx(ctx.db, () => {
     postTx(userId, 'compensation', amount, `Kompensasi insiden #${inc.id}${note ? ` — ${note}` : ''}`, `INC-${inc.id}`);
     addNote(inc.id, req.user.id, `Kompensasi Rp${amount.toLocaleString('id-ID')} ke ${party(userId).name}${note ? ` (${note})` : ''}.`);
+    audit(req.user.id, 'incident.compensate', { incident: inc.id, userId, amount });
   });
   emitToUser(userId, 'wallet:update', {});
   emitToUser(userId, 'toast', { message: 'Kompensasi dari Projek telah masuk ke ProjekPay kamu' });

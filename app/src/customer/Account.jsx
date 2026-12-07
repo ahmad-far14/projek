@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSession, useToast } from '../lib/session.jsx';
 import Icon from '../components/Icon.jsx';
-import { Header, Avatar, Button, Sheet, Field } from '../components/ui.jsx';
+import { Header, Avatar, Button, Sheet, Field, BrandName } from '../components/ui.jsx';
 import { BottomNav } from './CustomerApp.jsx';
 import { EmergencyContactSheet } from '../components/Safety.jsx';
 
@@ -40,13 +40,14 @@ export default function Account() {
         <button onClick={() => setSos(true)}>
           <Icon name="shield" /> Kontak darurat {!user?.emergencyContact && <span className="tag red">Belum diisi</span>}<Icon name="chevron" size={18} />
         </button>
+        <Link to="/langganan"><Icon name="calendar" /> Langganan saya <Icon name="chevron" size={18} /></Link>
         <Link to="/laporan"><Icon name="file" /> Laporan keamanan <Icon name="chevron" size={18} /></Link>
         <Link to="/pesanan"><Icon name="receipt" /> Riwayat pesanan <Icon name="chevron" size={18} /></Link>
         <Link to="/pay?tab=riwayat"><Icon name="wallet" /> Riwayat ProjekPay <Icon name="chevron" size={18} /></Link>
         <a href="/driver"><Icon name="car" /> Daftar jadi Driver Projek <Icon name="chevron" size={18} /></a>
         <button className="danger" onClick={logout}><Icon name="logout" /> Keluar</button>
       </div>
-      <p className="muted small center">Projek v1.0</p>
+      <p className="muted small center"><BrandName /> v1.0</p>
       <Sheet open={edit} onClose={() => setEdit(false)} title="Ubah profil">
         <form onSubmit={save}>
           <Field label="Nama"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required minLength={2} /></Field>

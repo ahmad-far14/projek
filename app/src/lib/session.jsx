@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { createApi } from './api.js';
+import { applySettings } from './theme.js';
 
 const SessionCtx = createContext(null);
 const ToastCtx = createContext(() => {});
@@ -49,6 +50,7 @@ export function SessionProvider({ ns, children }) {
     api.get('/auth/me').then(({ user: u }) => alive && setUser(u)).catch(() => {}).finally(() => alive && setReady(true));
     const s = io({ auth: { token }, transports: ['websocket', 'polling'] });
     s.on('toast', (d) => toast(d.message));
+    s.on('settings:update', applySettings); // root changed the theme/branding: apply live
     setSocket(s);
     return () => { alive = false; s.close(); setSocket(null); };
   }, [token, api, toast]);

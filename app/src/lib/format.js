@@ -36,4 +36,4 @@ export const SERVICE_UI = {
   tiket: { icon: '🎟️', bg: '#FFEDE5', to: '/tiket' },
 };
 
-export const TX_LABEL = { topup: 'Top Up', payment: 'Pembayaran', refund: 'Refund', earning: 'Pendapatan', commission: 'Komisi', transfer_in: 'Terima', transfer_out: 'Bayar', compensation: 'Kompensasi' };
+export const TX_LABEL = { topup: 'Top Up', payment: 'Pembayaran', refund: 'Refund', earning: 'Pendapatan', commission: 'Komisi', transfer_in: 'Terima', transfer_out: 'Bayar', compensation: 'Kompensasi', subscription: 'Langganan' };

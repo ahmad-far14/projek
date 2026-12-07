@@ -8,6 +8,9 @@ const DriverApp = lazy(() => import('./driver/DriverApp.jsx'));
 const AdminApp = lazy(() => import('./admin/AdminApp.jsx'));
 const Loading = () => <div className="center-pad"><span className="spinner" /></div>;
 import './styles.css';
+import { loadSettings } from './lib/theme.js';
+
+loadSettings();
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

@@ -2,7 +2,7 @@ import { createContext, useContext, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { SessionProvider, useSession } from '../lib/session.jsx';
 import Icon from '../components/Icon.jsx';
-import { Logo } from '../components/ui.jsx';
+import { Logo, BrandName } from '../components/ui.jsx';
 import Chat from '../components/Chat.jsx';
 import Welcome from './Welcome.jsx';
 import { Login, Register, ForgotPassword } from './Auth.jsx';
@@ -17,6 +17,7 @@ import Promo from './Promo.jsx';
 import Account from './Account.jsx';
 import { Pulsa, Tagihan, Tiket } from './Digital.jsx';
 import Search from './Search.jsx';
+import Langganan, { NewCommute, CommuteDetail } from './Langganan.jsx';
 import { SafetyCheckHost, IncidentList, IncidentPage, TrackPage } from '../components/Safety.jsx';
 
 const DEFAULT_ADDRESS = { name: 'Jl. Melati Raya No. 10', address: 'Jl. Melati Raya No. 10, Menteng, Jakarta Pusat', lat: -6.201, lng: 106.844 };
@@ -48,7 +49,7 @@ function Guard({ children }) {
   const loc = useLocation();
   if (!localStorage.getItem('projek.onboarded')) return <Navigate to="/welcome" replace />;
   if (!token) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
-  if (!ready) return <div className="splash"><Logo size={88} /><h1>Projek</h1></div>;
+  if (!ready) return <div className="splash"><Logo size={88} /><h1><BrandName /></h1></div>;
   return children;
 }
 
@@ -79,6 +80,9 @@ export default function CustomerApp() {
             <Route path="/pay" element={<Guard><Pay /></Guard>} />
             <Route path="/promo" element={<Guard><Promo /></Guard>} />
             <Route path="/akun" element={<Guard><Account /></Guard>} />
+            <Route path="/langganan" element={<Guard><Langganan /></Guard>} />
+            <Route path="/langganan/antar-jemput/baru" element={<Guard><NewCommute /></Guard>} />
+            <Route path="/langganan/antar-jemput/:id" element={<Guard><CommuteDetail /></Guard>} />
             <Route path="/pulsa" element={<Guard><Pulsa /></Guard>} />
             <Route path="/tagihan" element={<Guard><Tagihan /></Guard>} />
             <Route path="/tiket" element={<Guard><Tiket /></Guard>} />

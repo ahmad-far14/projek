@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Logo, Button } from '../components/ui.jsx';
+import { Logo, Button, BrandName } from '../components/ui.jsx';
+import { getSettings } from '../lib/theme.js';
 
 const SLIDES = [
   { art: '🛵📍', title: 'Pesan Ojek\nKapan Saja', text: 'Bepergian jadi lebih mudah, cepat, dan aman dengan Projek.', cta: 'Mulai' },
@@ -19,8 +20,8 @@ export default function Welcome() {
     return (
       <div className="splash">
         <Logo size={96} />
-        <h1>Projek</h1>
-        <p>Ojek Online Serba Bisa</p>
+        <h1><BrandName /></h1>
+        <p>{getSettings().brand.tagline}</p>
         <div className="splash-rider">🛵</div>
       </div>
     );

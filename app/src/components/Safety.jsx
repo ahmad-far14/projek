@@ -19,8 +19,8 @@ export function getPosition(timeout = 4000) {
   });
 }
 
-/** Shrink a photo on the device before upload (max 1280px, JPEG). */
-export function resizeImage(file, max = 1280) {
+/** Shrink a photo on the device before upload (max 1280px, JPEG by default). */
+export function resizeImage(file, max = 1280, type = 'image/jpeg') {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
@@ -31,7 +31,7 @@ export function resizeImage(file, max = 1280) {
       c.height = Math.round(img.height * k);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      resolve(c.toDataURL('image/jpeg', 0.82));
+      resolve(c.toDataURL(type, 0.82));
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('File bukan gambar')); };
     img.src = url;

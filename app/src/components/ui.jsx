@@ -1,7 +1,20 @@
 import { useNavigate } from 'react-router-dom';
 import Icon from './Icon.jsx';
+import { useBrand } from '../lib/theme.js';
+
+/** The app name chosen by root (default "Projek"). */
+export function BrandName({ suffix = '' }) {
+  const { name } = useBrand();
+  return <>{name}{suffix}</>;
+}
 
 export function Logo({ size = 40, white = true }) {
+  const { logo, name } = useBrand();
+  if (logo) return <img src={logo} width={size} height={size} alt={name} className="logo-img" />;
+  return <SvgLogo size={size} white={white} />;
+}
+
+function SvgLogo({ size, white }) {
   const fg = white ? '#fff' : 'var(--green)';
   const bg = white ? 'var(--green)' : '#fff';
   return (

@@ -141,7 +141,8 @@ export default function RideBooking({ mode }) {
             return (
               <button key={e.service} className={`option ${service === e.service ? 'on' : ''}`} onClick={() => setService(e.service)}>
                 <span className="opt-icon">{SERVICE_UI[e.service].icon}</span>
-                <span className="grow"><b>{cfg.label[e.service]}</b><small className="muted">± {e.etaMin} menit · {e.distanceKm} km</small></span>
+                <span className="grow"><b>{cfg.label[e.service]}</b><small className="muted">± {e.etaMin} menit · {e.distanceKm} km</small>
+                  {shown.subscription && <small className="tag orange">🎫 {shown.subscription.name}</small>}</span>
                 <span className="opt-price">
                   {shown.discount > 0 && <s className="muted small">{rupiah(shown.total + shown.discount)}</s>}
                   <b>{rupiah(shown.total)}</b>
@@ -168,7 +169,8 @@ export default function RideBooking({ mode }) {
           </div>
           <button className="card promo-btn" onClick={() => setPromoOpen(true)}>
             <span className="promo-badge">%</span>
-            <span className="grow">{promo ? <><b>Promo {promo}</b><small className="green">Hemat {rupiah(selected?.discount || 0)}</small></> : <b>Gunakan Promo</b>}</span>
+            <span className="grow">{promo ? <><b>Promo {promo}</b><small className="green">Hemat {rupiah(selected?.discount || 0)}</small></>
+              : selected?.subscription ? <><b>Paket {selected.subscription.name}</b><small className="green">Hemat {rupiah(selected.discount)} • ketuk untuk pakai promo</small></> : <b>Gunakan Promo</b>}</span>
             {promo ? <span className="link" onClick={(e) => { e.stopPropagation(); setPromo(null); }}>Hapus</span> : <Icon name="chevron" size={18} />}
           </button>
           <div className="card"><PaymentPicker value={payment} onChange={setPayment} balance={user?.balance ?? 0} total={selected?.total ?? 0} /></div>
