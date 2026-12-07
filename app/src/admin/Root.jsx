@@ -193,6 +193,7 @@ export function PlatformSettings() {
         <div className="row between"><h3>Langganan</h3><Button className="sm" loading={busy === 'subscription'} onClick={() => save('subscription', s.subscription)}>Simpan</Button></div>
         <div className="grid-gap">
           <label className="switch"><input type="checkbox" checked={s.subscription.plansEnabled} onChange={(e) => setS({ ...s, subscription: { ...s.subscription, plansEnabled: e.target.checked } })} /> Paket hemat pelanggan</label>
+          <label className="switch"><input type="checkbox" checked={!!s.subscription.driverPlansEnabled} onChange={(e) => setS({ ...s, subscription: { ...s.subscription, driverPlansEnabled: e.target.checked } })} /> Langganan driver (iuran, komisi rendah)</label>
           <label className="switch"><input type="checkbox" checked={s.subscription.commuteEnabled} onChange={(e) => setS({ ...s, subscription: { ...s.subscription, commuteEnabled: e.target.checked } })} /> Antar-jemput rutin</label>
         </div>
         <div className="form-grid mt">

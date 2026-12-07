@@ -21,10 +21,12 @@ export default function AdminSubscriptions() {
           <div className="kpi"><small>Antar-jemput aktif</small><b>{s.activeCommutes}</b></div>
           <div className="kpi"><small>Antar-jemput dibayar 30 hari</small><b>{rupiah(s.commuteRevenue30d)}</b></div>
           <div className="kpi"><small>Perjalanan terjadwal</small><b>{s.tripsUpcoming}</b></div>
+          <div className="kpi"><small>Driver berlangganan</small><b>{s.activeDriverSubs}</b></div>
+          <div className="kpi"><small>Iuran driver 30 hari</small><b>{rupiah(s.driverSubRevenue30d)}</b></div>
         </div>
       )}
       <div className="seg mt">
-        {[['plans', 'Paket hemat'], ['subs', 'Pelanggan paket'], ['commutes', 'Antar-jemput rutin']].map(([k, l]) => (
+        {[['plans', 'Paket hemat'], ['subs', 'Pelanggan paket'], ['commutes', 'Antar-jemput rutin'], ['driver', 'Langganan driver']].map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -32,6 +34,7 @@ export default function AdminSubscriptions() {
         {tab === 'plans' && <Plans onChange={sum.reload} />}
         {tab === 'subs' && <Subs onChange={sum.reload} />}
         {tab === 'commutes' && <Commutes onChange={sum.reload} />}
+        {tab === 'driver' && <DriverPlans onChange={sum.reload} />}
       </div>
     </>
   );
@@ -206,5 +209,93 @@ function CommuteTrips({ id }) {
         ))}</tbody>
       </table>
     </div>
+  );
+}
+
+const VEHICLE = { any: 'Motor & mobil', bike: 'Motor', car: 'Mobil' };
+const SUB_STATUS = { active: 'Aktif', expired: 'Berakhir', cancelled: 'Dihentikan' };
+
+function DriverPlans({ onChange }) {
+  const { api } = useSession();
+  const toast = useToast();
+  const list = useLoad(() => api.get('/admin/subscriptions/driver-plans'), []);
+  const [status, setStatus] = useState('active');
+  const subs = useLoad(() => api.get(`/admin/subscriptions/driver-subs${status ? `?status=${status}` : ''}`), [status]);
+  const empty = { name: '', description: '', vehicle: 'bike', price: '', durationDays: '', commissionPct: '' };
+  const [f, setF] = useState(empty);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const create = async (e) => {
+    e.preventDefault();
+    const body = { ...f, price: Number(f.price), durationDays: Number(f.durationDays), commissionPct: Number(f.commissionPct), description: f.description || undefined };
+    try { await api.post('/admin/subscriptions/driver-plans', body); setF(empty); list.reload(); onChange(); toast('Paket driver dibuat', 'success'); }
+    catch (e2) { toast(e2.message, 'error'); }
+  };
+  const patch = async (p, body) => { try { await api.patch(`/admin/subscriptions/driver-plans/${p.id}`, body); list.reload(); } catch (e) { toast(e.message, 'error'); } };
+  const editPrice = (p) => {
+    const v = window.prompt(`Harga baru ${p.name} (driver yang sudah beli tidak terpengaruh):`, p.price);
+    if (v) patch(p, { price: Number(v) });
+  };
+  const cancel = async (s) => {
+    const v = window.prompt(`Hentikan langganan ${s.name} milik ${s.user?.name}. Nominal refund ke saldo (0–${s.price}):`, '0');
+    if (v === null) return;
+    try { await api.post(`/admin/subscriptions/driver-subs/${s.id}/cancel`, { refund: Number(v) || 0 }); subs.reload(); onChange(); toast('Langganan dihentikan', 'success'); }
+    catch (e) { toast(e.message, 'error'); }
+  };
+  return (
+    <>
+      <form className="card" onSubmit={create}>
+        <h3>Buat paket langganan driver</h3>
+        <div className="promo-form plain">
+          <input placeholder="Nama paket, cth. Harian Motor" value={f.name} onChange={set('name')} required />
+          <input placeholder="Deskripsi singkat" value={f.description} onChange={set('description')} />
+          <select value={f.vehicle} onChange={set('vehicle')}>{Object.entries(VEHICLE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          <input type="number" placeholder="Iuran (Rp)" value={f.price} onChange={set('price')} required min={1000} />
+          <input type="number" placeholder="Masa aktif (hari), cth. 1 atau 7" value={f.durationDays} onChange={set('durationDays')} required min={1} max={90} />
+          <input type="number" placeholder="Komisi selama langganan (%), cth. 0" value={f.commissionPct} onChange={set('commissionPct')} required min={0} max={50} />
+        </div>
+        <p className="muted small">Driver membayar iuran dari saldonya. Selama aktif, komisi atas ongkos memakai persentase paket (biasanya 0%); biaya aplikasi tetap masuk ke platform. Komisi paket harus lebih rendah dari komisi normal.</p>
+        <Button className="mt">Buat paket</Button>
+      </form>
+      <ErrorBox error={list.error} />
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Paket</th><th>Kendaraan</th><th>Komisi</th><th>Iuran</th><th>Driver aktif</th><th>Status</th></tr></thead>
+          <tbody>{(list.data || []).map((p) => (
+            <tr key={p.id}>
+              <td><b>{p.name}</b><br /><small className="muted">{p.description}</small></td>
+              <td>{VEHICLE[p.vehicle]}</td>
+              <td>{p.commissionPct}%</td>
+              <td>{rupiah(p.price)} / {p.durationDays} hari <button className="link small" onClick={() => editPrice(p)}>Ubah</button></td>
+              <td>{p.subscribers}</td>
+              <td><button className={`link ${p.active ? '' : 'danger'}`} onClick={() => patch(p, { active: !p.active })}>{p.active ? 'Dijual' : 'Tidak dijual'}</button></td>
+            </tr>
+          ))}</tbody>
+        </table>
+        {list.data?.length === 0 && <p className="muted pad">Belum ada paket driver.</p>}
+      </div>
+
+      <h3 className="mt">Driver berlangganan</h3>
+      <select value={status} onChange={(e) => setStatus(e.target.value)} style={{ width: 200 }}>
+        <option value="active">Aktif</option><option value="expired">Berakhir</option><option value="cancelled">Dihentikan</option><option value="">Semua</option>
+      </select>
+      <div className="table-wrap mt">
+        <table>
+          <thead><tr><th>Driver</th><th>Paket</th><th>Trip</th><th>Hemat komisi</th><th>Berlaku</th><th>Perpanjang otomatis</th><th>Status</th><th /></tr></thead>
+          <tbody>{(subs.data || []).map((s) => (
+            <tr key={s.id}>
+              <td>{s.user?.name}<br /><small className="muted">{s.user?.phone}</small></td>
+              <td>{s.name}<br /><small className="muted">{rupiah(s.price)} • komisi {s.commissionPct}%</small></td>
+              <td>{s.trips}</td>
+              <td>{rupiah(s.saved)}</td>
+              <td className="small">{fmtDate(s.startsAt, false)} – {fmtDate(s.endsAt, false)}</td>
+              <td>{s.autoRenew ? 'Ya' : 'Tidak'}</td>
+              <td><span className={`tag ${s.status === 'active' ? 'green' : s.status === 'cancelled' ? 'red' : ''}`}>{SUB_STATUS[s.status]}</span></td>
+              <td>{s.status === 'active' && <button className="link danger" onClick={() => cancel(s)}>Hentikan</button>}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+        {subs.data?.length === 0 && <p className="muted pad">Tidak ada data.</p>}
+      </div>
+    </>
   );
 }

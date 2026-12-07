@@ -16,6 +16,7 @@ import { emitToUser, emitAdmins } from './realtime.js';
 import { publicDriver } from './auth.js';
 import { createPrepaidOrder } from './orders.js';
 import { audit } from './settings.js';
+import { renewDriverSubs } from './driverPlans.js';
 
 const sqlTime = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
 const DAY = 86400000;
@@ -436,6 +437,7 @@ function dispatchDue() {
 let timer = null;
 export function subscriptionTick() {
   try { renewDue(); } catch (e) { console.error('[langganan] perpanjang:', e); }
+  try { renewDriverSubs(); } catch (e) { console.error('[langganan] driver:', e); }
   try { dispatchDue(); } catch (e) { console.error('[langganan] antar-jemput:', e); }
 }
 export function startSubscriptionWorker() {

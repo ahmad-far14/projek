@@ -28,7 +28,7 @@ function defaults() {
     fees: { commissionPct: Math.round(ctx.config.envCommissionRate * 100), appFee: ctx.config.envAppFee },
     services: Object.fromEntries(Object.entries(DEFAULT_SERVICES).map(([k, s]) => [k,
       s.kind === 'digital' ? { enabled: true } : { enabled: true, base: s.base, perKm: s.perKm, min: s.min }])),
-    subscription: { plansEnabled: true, commuteEnabled: true, commuteDiscountPct: 15, commuteLeadMin: 20, commuteMaxWeeks: 4 },
+    subscription: { plansEnabled: true, driverPlansEnabled: true, commuteEnabled: true, commuteDiscountPct: 15, commuteLeadMin: 20, commuteMaxWeeks: 4 },
   };
 }
 export const SECTIONS = ['brand', 'theme', 'fees', 'services', 'subscription'];
@@ -148,6 +148,7 @@ const VALIDATE = {
   subscription: (p) => {
     const o = {};
     if ('plansEnabled' in p) o.plansEnabled = bool(p.plansEnabled, 'Paket hemat');
+    if ('driverPlansEnabled' in p) o.driverPlansEnabled = bool(p.driverPlansEnabled, 'Langganan driver');
     if ('commuteEnabled' in p) o.commuteEnabled = bool(p.commuteEnabled, 'Antar-jemput rutin');
     if ('commuteDiscountPct' in p) o.commuteDiscountPct = num(p.commuteDiscountPct, 'Diskon antar-jemput (%)', 0, 50);
     if ('commuteLeadMin' in p) o.commuteLeadMin = num(p.commuteLeadMin, 'Cari driver (menit sebelum jemput)', 10, 60);

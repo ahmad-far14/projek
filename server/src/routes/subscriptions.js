@@ -6,6 +6,7 @@ import {
   serializePlan, serializeSub, buyPlan, setAutoRenew, cancelSub, createPlan, updatePlan,
   commuteQuote, createCommute, commuteDetail, listCommutes, skipTrip, cancelCommute, resetRegularDriver, serializeCommute,
 } from '../subscriptions.js';
+import { serializeDriverPlan, serializeDriverSub, createDriverPlan, updateDriverPlan, cancelDriverSub } from '../driverPlans.js';
 
 const id = (v) => int(v, 'id', { min: 1 });
 
@@ -52,6 +53,8 @@ a.get('/summary', (_req, res) => {
     subRevenue30d: one(`SELECT COALESCE(SUM(price),0) n FROM subscriptions WHERE created_at >= datetime('now','-30 days')`),
     activeCommutes: one(`SELECT COUNT(*) n FROM commutes WHERE status = 'active'`),
     commuteRevenue30d: one(`SELECT COALESCE(SUM(total),0) n FROM commutes WHERE created_at >= datetime('now','-30 days')`),
+    activeDriverSubs: one(`SELECT COUNT(*) n FROM driver_subs WHERE status = 'active' AND ends_at > datetime('now')`),
+    driverSubRevenue30d: one(`SELECT COALESCE(SUM(price),0) n FROM driver_subs WHERE created_at >= datetime('now','-30 days')`),
     tripsUpcoming: one(`SELECT COUNT(*) n FROM commute_trips t JOIN commutes c ON c.id = t.commute_id WHERE c.status = 'active' AND t.status = 'scheduled'`),
   });
 });
@@ -76,3 +79,15 @@ a.get('/commutes', (req, res) => {
 a.get('/commutes/:id', (req, res) => res.json(commuteDetail(id(req.params.id), req.user)));
 a.post('/commutes/:id/cancel', (req, res) => res.json(cancelCommute(id(req.params.id), req.user, req.body.reason)));
 a.post('/commutes/:id/reset-driver', (req, res) => res.json(resetRegularDriver(req.user, id(req.params.id))));
+
+// Langganan driver
+a.get('/driver-plans', (_req, res) => res.json(ctx.db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM driver_subs s WHERE s.plan_id = p.id AND s.status = 'active'
+  AND s.ends_at > datetime('now')) AS subscribers FROM driver_plans p ORDER BY active DESC, price`).all().map((p) => ({ ...serializeDriverPlan(p), subscribers: p.subscribers }))));
+a.post('/driver-plans', (req, res) => res.status(201).json(createDriverPlan(req.body, req.user)));
+a.patch('/driver-plans/:id', (req, res) => res.json(updateDriverPlan(id(req.params.id), req.body, req.user)));
+a.get('/driver-subs', (req, res) => {
+  const status = req.query.status ? oneOf(req.query.status, 'Status', ['active', 'expired', 'cancelled']) : null;
+  const rows = ctx.db.prepare(`SELECT * FROM driver_subs ${status ? 'WHERE status = ?' : ''} ORDER BY id DESC LIMIT 300`).all(...(status ? [status] : []));
+  res.json(rows.map((s) => serializeDriverSub(s, { withUser: true })));
+});
+a.post('/driver-subs/:id/cancel', (req, res) => res.json(cancelDriverSub(id(req.params.id), req.body.refund, req.user)));

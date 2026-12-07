@@ -8,6 +8,7 @@ import { postTx } from './wallet.js';
 import { publicDriver } from './auth.js';
 import { emitToUser, emitAdmins } from './realtime.js';
 import { startMatching, stopMatching, onDriverAvailable } from './matching.js';
+import { applyDriverSub, recordDriverSubTrip } from './driverPlans.js';
 import { bestSubscription } from './subscriptions.js';
 
 export const CANCELLABLE = ['searching', 'accepted', 'arrived'];
@@ -75,6 +76,7 @@ export function serializeOrder(o, viewer = 'admin') {
   }
   if (viewer === 'driver' || isAdmin) {
     out.driverRating = o.driver_rating;
+    out.subBonus = o.sub_bonus || 0;
     out.driverReview = o.driver_review;
   }
   const c = db.prepare('SELECT id, name, phone, rating_sum, rating_count FROM users WHERE id = ?').get(o.customer_id);
@@ -298,6 +300,7 @@ export function acceptOrder(orderId, driverUser) {
     const u = db.prepare(`UPDATE orders SET driver_id = ?, status = 'accepted', accepted_at = datetime('now')
       WHERE id = ? AND status = 'searching'`).run(driverUser.id, orderId);
     if (u.changes !== 1) throw conflict('Pesanan sudah diambil driver lain atau dibatalkan');
+    applyDriverSub(getOrderRow(orderId), driverUser.id);
     db.prepare(`UPDATE drivers SET status = 'busy' WHERE user_id = ?`).run(driverUser.id);
   });
   stopMatching(orderId, { notifyDriver: false });
@@ -343,6 +346,7 @@ export function advanceOrder(orderId, driverUser, next, { pin } = {}) {
     if (u.changes !== 1) throw conflict('Status pesanan berubah, coba lagi');
     if (next === 'completed') {
       settle(o);
+      recordDriverSubTrip(o);
       ctx.db.prepare(`UPDATE drivers SET status = 'online', trips = trips + 1 WHERE user_id = ?`).run(o.driver_id);
       // Antar-jemput rutin: the first driver who completes a trip becomes the regular driver.
       if (o.commute_trip_id) ctx.db.prepare(`UPDATE commutes SET preferred_driver_id = COALESCE(preferred_driver_id, ?)

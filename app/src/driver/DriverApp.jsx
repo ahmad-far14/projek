@@ -11,6 +11,7 @@ import { RouteLines } from '../components/OrderBits.jsx';
 import Pay, { WalletHistory } from '../customer/Pay.jsx';
 import { ForgotPassword } from '../customer/Auth.jsx';
 import { useOtp, OtpField } from '../components/Otp.jsx';
+import DriverLangganan, { timeLeft } from './DriverLangganan.jsx';
 
 export default function DriverApp() {
   return (
@@ -23,6 +24,7 @@ export default function DriverApp() {
           <Route path="order/:id/chat" element={<Guard><Chat /></Guard>} />
           <Route path="riwayat" element={<Guard><DriverHistory /></Guard>} />
           <Route path="dompet" element={<Guard><Pay withNav={false} /></Guard>} />
+          <Route path="langganan" element={<Guard><DriverLangganan /></Guard>} />
           <Route path="dokumen" element={<Guard><Documents /></Guard>} />
           <Route path="laporan" element={<Guard><IncidentList /></Guard>} />
           <Route path="laporan/:id" element={<Guard><IncidentPage /></Guard>} />
@@ -301,6 +303,11 @@ function DriverHome() {
             <div><small>Order selesai</small><b>{state.summary.todayTrips}</b></div>
             <div><small>Dompet</small><b className={user.balance < 0 ? 'red' : ''}>{rupiah(user.balance)}</b></div>
           </div>
+          {state.subscription ? (
+            <Link to="/driver/langganan" className="home-sub small">🎫 <b>{state.subscription.name}</b> • komisi {state.subscription.commissionPct}% • {timeLeft(state.subscription.endsAt)}</Link>
+          ) : state.subscriptionAvailable && (
+            <Link to="/driver/langganan" className="home-sub small">🎫 Langganan driver: bayar iuran, komisi 0%. Lihat paket →</Link>
+          )}
           <div className="idle-msg">
             {online ? <><span className="pulse-dot" /> Menunggu order masuk…</> : 'Kamu sedang offline. Tekan tombol Online untuk mulai menerima order.'}
           </div>
@@ -339,6 +346,7 @@ function DriverHome() {
           <div className="offer">
             <div className="offer-head"><span>{SERVICE_UI[offer.order.service]?.icon} Order baru • {offer.order.serviceName}</span><span className="countdown">{left}s</span></div>
             <div className="offer-price">{rupiah(offer.order.driverEarning)}<small>pendapatanmu</small></div>
+            {offer.order.subBonus > 0 && <p className="tag green">🎫 Termasuk +{rupiah(offer.order.subBonus)} dari langganan (komisi lebih rendah)</p>}
             {offer.order.meta?.commute && <p className="tag orange">🚸 Antar-jemput rutin • jemput jam {new Date(offer.order.meta.commute.scheduledAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}{offer.order.meta.preferredDriverId === user?.id ? ' • kamu driver tetapnya' : ''}</p>}
             <p className="small">Penumpang: <b>{offer.order.customer?.name}</b> {offer.order.customer?.rating ? `• ⭐ ${offer.order.customer.rating}` : '• pengguna baru'}</p>
             <p className="small muted">{offer.distanceToPickupKm} km ke titik jemput • perjalanan {offer.order.distanceKm} km • {offer.order.paymentMethod === 'cash' ? 'TUNAI' : 'ProjekPay'}</p>
@@ -381,6 +389,7 @@ function DriverHome() {
         <p><b>{user?.name}</b><br /><span className="muted">{user?.phone}</span></p>
         <p className="small">{d.vehicleName} • {d.plate} • {d.trips} trip • ⭐ {d.rating} ({d.ratingCount})</p>
         <Link className="btn btn-soft block" to="/driver/dompet?tab=topup">Top up dompet</Link>
+        <Link className="btn btn-soft block mt" to="/driver/langganan">Langganan driver {state.subscription && <span className="tag green">Aktif</span>}</Link>
         <Link className="btn btn-soft block mt" to="/driver/dokumen">Dokumen kendaraan & identitas</Link>
         <Button variant="soft" className="block mt" onClick={() => { setMenu(false); setEcOpen(true); }}>Kontak darurat {!user?.emergencyContact && <span className="tag red">Belum diisi</span>}</Button>
         <Link className="btn btn-soft block mt" to="/driver/laporan">Laporan keamanan</Link>

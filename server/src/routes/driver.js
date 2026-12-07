@@ -8,6 +8,7 @@ import { acceptOrder, advanceOrder, cancelByDriver, serializeOrder, stopByDriver
 import { openAccidentForDriver, reportIncident } from '../safety.js';
 import { saveImage, signedUrl } from '../files.js';
 import { emitAdmins } from '../realtime.js';
+import { driverSubState, buyDriverPlan, setDriverAutoRenew, activeDriverSub, serializeDriverSub, plansFor } from '../driverPlans.js';
 
 const r = Router();
 r.use(requireAuth('driver'));
@@ -30,7 +31,20 @@ r.get('/state', (req, res) => {
     documents: documents(req.user.id),
     offer: getOfferForDriver(req.user.id),
     summary: summary(req.user.id),
+    subscription: (() => { const s = activeDriverSub(req.user.id); return s ? serializeDriverSub(s) : null; })(),
+    subscriptionAvailable: plansFor(req.user.id).length > 0,
   });
+});
+
+// Langganan driver: pay a fee, get a lower commission.
+r.get('/subscription', (req, res) => res.json(driverSubState(req.user.id)));
+r.post('/subscription/plans/:id/buy', (req, res) => {
+  buyDriverPlan(req.user, int(req.params.id, 'id', { min: 1 }), { autoRenew: req.body.autoRenew === true });
+  res.status(201).json(driverSubState(req.user.id));
+});
+r.patch('/subscription/:id', (req, res) => {
+  setDriverAutoRenew(req.user, int(req.params.id, 'id', { min: 1 }), req.body.autoRenew === true);
+  res.json(driverSubState(req.user.id));
 });
 
 r.post('/online', (req, res) => {

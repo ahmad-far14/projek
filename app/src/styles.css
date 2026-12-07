@@ -475,6 +475,7 @@ tr.row-urgent td { background: #fff3f3; }
 [data-theme='dark'] .tag.orange { color: var(--orange); }
 .home-sub { display: flex; align-items: center; gap: 12px; margin: 14px 16px 0; padding: 14px; border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow); color: var(--text); border-left: 4px solid var(--orange); }
 .home-sub .ic { width: 40px; height: 40px; border-radius: calc(var(--radius) * .75); display: grid; place-items: center; font-size: 22px; background: color-mix(in srgb, var(--orange) 15%, var(--card)); flex-shrink: 0; }
+.driver-panel .home-sub { margin: 0 0 12px; padding: 10px 12px; gap: 6px; display: block; }
 .grid-gap { display: grid; gap: 10px; }
 .admin .grid-gap > .card { margin: 0; }
 .admin aside .nav-label { margin: 14px 10px 4px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; font-size: 11px; }

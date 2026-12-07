@@ -7,6 +7,7 @@ import { ctx } from './ctx.js';
 import { SERVICES, haversineKm } from './pricing.js';
 import { emitToUser } from './realtime.js';
 import { conflict } from './errors.js';
+import { earningFor } from './driverPlans.js';
 import { expireOrder, getOrderRow, serializeOrder } from './orders.js';
 
 const searches = new Map(); // orderId -> { tried:Set, exclude:Set, current, retryTimer, startedAt }
@@ -84,7 +85,12 @@ function tryNext(orderId) {
 }
 
 function offerPayload(orderId, cur) {
-  return { order: serializeOrder(getOrderRow(orderId), 'driver'), expiresAt: cur.expiresAt, timeoutMs: ctx.config.offerTimeoutMs, distanceToPickupKm: cur.distanceKm };
+  const row = getOrderRow(orderId);
+  const order = serializeOrder(row, 'driver');
+  // Subscribed drivers see what they will actually earn (lower commission).
+  const e = earningFor(cur.driverId, row);
+  if (e.sub) Object.assign(order, { driverEarning: e.earning, subBonus: e.bonus });
+  return { order, expiresAt: cur.expiresAt, timeoutMs: ctx.config.offerTimeoutMs, distanceToPickupKm: cur.distanceKm };
 }
 
 export function getOfferForDriver(driverId) {

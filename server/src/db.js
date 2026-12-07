@@ -271,6 +271,38 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 );
 CREATE INDEX IF NOT EXISTS idx_subs_user ON subscriptions(user_id, status);
 
+-- Langganan driver: a fee paid by the driver for a lower (usually 0%) commission while active.
+CREATE TABLE IF NOT EXISTS driver_plans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  description TEXT,
+  vehicle TEXT NOT NULL DEFAULT 'any' CHECK (vehicle IN ('any','bike','car')),
+  price INTEGER NOT NULL,
+  duration_days INTEGER NOT NULL,
+  commission_pct INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS driver_subs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  plan_id INTEGER NOT NULL REFERENCES driver_plans(id),
+  name TEXT NOT NULL,
+  vehicle TEXT NOT NULL,
+  commission_pct INTEGER NOT NULL,
+  price INTEGER NOT NULL,
+  starts_at TEXT NOT NULL,
+  ends_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','expired','cancelled')),
+  auto_renew INTEGER NOT NULL DEFAULT 0,
+  renewed_from INTEGER REFERENCES driver_subs(id),
+  trips INTEGER NOT NULL DEFAULT 0,
+  saved INTEGER NOT NULL DEFAULT 0,    -- extra earnings vs. normal commission
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_driver_subs_user ON driver_subs(user_id, status);
+
 -- Antar-jemput rutin: a prepaid weekly schedule (e.g. home -> school on weekdays) with a regular driver.
 CREATE TABLE IF NOT EXISTS commutes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -330,7 +362,8 @@ export function openDb(file) {
 const COLUMNS = {
   users: ['is_root INTEGER NOT NULL DEFAULT 0', 'emergency_name TEXT', 'emergency_phone TEXT', 'rating_sum INTEGER NOT NULL DEFAULT 0', 'rating_count INTEGER NOT NULL DEFAULT 0'],
   orders: ['pin TEXT', 'pin_attempts INTEGER NOT NULL DEFAULT 0', 'share_token TEXT', 'driver_rating INTEGER', 'driver_review TEXT',
-    'subscription_id INTEGER REFERENCES subscriptions(id)', 'commute_trip_id INTEGER REFERENCES commute_trips(id)'],
+    'subscription_id INTEGER REFERENCES subscriptions(id)', 'commute_trip_id INTEGER REFERENCES commute_trips(id)',
+    'driver_sub_id INTEGER REFERENCES driver_subs(id)', 'sub_bonus INTEGER NOT NULL DEFAULT 0'],
 };
 
 function migrate(db) {

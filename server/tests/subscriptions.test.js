@@ -283,3 +283,74 @@ test('antar-jemput rutin: prepaid schedule, dispatch, regular driver, skip & can
   assert.equal((await api('/api/subscriptions/commutes/quote', { token: C.token, method: 'POST', body })).status, 400);
   assert.equal((await api('/api/subscriptions', { token: C.token })).data.features.commute, false);
 });
+
+test('langganan driver: fee for 0% commission, offer shows full fare, savings, auto-renew', async () => {
+  const bad = await api('/api/admin/subscriptions/driver-plans', { token: A.token, method: 'POST', body: { name: 'Mahal', vehicle: 'bike', price: 10000, durationDays: 1, commissionPct: 30 } });
+  assert.equal(bad.status, 400, 'must be below the normal commission');
+  const plan = (await api('/api/admin/subscriptions/driver-plans', { token: A.token, method: 'POST', body: {
+    name: 'Harian Motor', vehicle: 'bike', price: 10000, durationDays: 1, commissionPct: 0 } })).data;
+  const carPlan = (await api('/api/admin/subscriptions/driver-plans', { token: A.token, method: 'POST', body: {
+    name: 'Harian Mobil', vehicle: 'car', price: 25000, durationDays: 1, commissionPct: 0 } })).data;
+  assert.equal((await api('/api/driver/subscription', { token: C.token })).status, 403);
+
+  const st = (await api('/api/driver/subscription', { token: D.token })).data;
+  assert.equal(st.normalCommissionPct, 20);
+  assert.ok(st.plans.some((p) => p.id === plan.id));
+  assert.ok(!st.plans.some((p) => p.id === carPlan.id), 'car plan hidden for bike driver');
+  assert.equal((await api(`/api/driver/subscription/plans/${carPlan.id}/buy`, { token: D.token, method: 'POST', body: {} })).status, 400);
+
+  // Not enough balance.
+  const keep = balance(D.user.id);
+  ctx.db.prepare('UPDATE users SET balance = 500 WHERE id = ?').run(D.user.id);
+  assert.equal((await api(`/api/driver/subscription/plans/${plan.id}/buy`, { token: D.token, method: 'POST', body: {} })).status, 400);
+  ctx.db.prepare('UPDATE users SET balance = ? WHERE id = ?').run(Math.max(keep, 50000), D.user.id);
+
+  const b0 = balance(D.user.id);
+  const bought = await api(`/api/driver/subscription/plans/${plan.id}/buy`, { token: D.token, method: 'POST', body: { autoRenew: true } });
+  assert.equal(bought.status, 201, JSON.stringify(bought.data));
+  assert.equal(bought.data.active.commissionPct, 0);
+  assert.equal(balance(D.user.id), b0 - 10000);
+  assert.equal((await api(`/api/driver/subscription/plans/${plan.id}/buy`, { token: D.token, method: 'POST', body: {} })).status, 409);
+
+  // A cash trip: the offer shows the full fare as earning; on completion only the app fee is owed.
+  ctx.db.prepare(`UPDATE drivers SET status = 'offline'`).run();
+  await api('/api/driver/online', { token: D.token, method: 'POST', body: { online: true, lat: HOME.lat, lng: HOME.lng } });
+  const offerP = once(dSock, 'order:offer');
+  const o = (await api('/api/orders', { token: C.token, method: 'POST', body: { service: 'ride', pickup: HOME, destination: SCHOOL, paymentMethod: 'cash', useSubscription: false } })).data;
+  const offer = await offerP;
+  assert.equal(offer.order.id, o.id);
+  assert.equal(offer.order.driverEarning, o.fare);
+  assert.equal(offer.order.subBonus, o.fare - o.driverEarning);
+  await api(`/api/driver/offers/${o.id}/accept`, { token: D.token, method: 'POST' });
+  const pin = ctx.db.prepare('SELECT pin FROM orders WHERE id = ?').get(o.id).pin;
+  await api(`/api/driver/orders/${o.id}/status`, { token: D.token, method: 'POST', body: { status: 'arrived' } });
+  await api(`/api/driver/orders/${o.id}/status`, { token: D.token, method: 'POST', body: { status: 'on_trip', pin } });
+  const b1 = balance(D.user.id);
+  const done = await api(`/api/driver/orders/${o.id}/status`, { token: D.token, method: 'POST', body: { status: 'completed' } });
+  assert.equal(done.data.driverEarning, o.fare);
+  assert.equal(balance(D.user.id), b1 - (o.total - o.fare), 'only the app fee is deducted');
+
+  let mine = (await api('/api/driver/subscription', { token: D.token })).data.active;
+  assert.equal(mine.trips, 1);
+  assert.equal(mine.saved, o.fare - o.driverEarning);
+
+  // Auto-renew from the wallet; admin cancel with refund; then commission is normal again.
+  ctx.db.prepare(`UPDATE driver_subs SET ends_at = datetime('now', '-1 minute') WHERE id = ?`).run(mine.id);
+  const b2 = balance(D.user.id);
+  subscriptionTick();
+  const renewed = (await api('/api/driver/subscription', { token: D.token })).data.active;
+  assert.ok(renewed && renewed.id !== mine.id);
+  assert.equal(balance(D.user.id), b2 - 10000);
+  const subs = (await api('/api/admin/subscriptions/driver-subs?status=active', { token: A.token })).data;
+  assert.ok(subs.some((s) => s.id === renewed.id && s.user.id === D.user.id));
+  const c = await api(`/api/admin/subscriptions/driver-subs/${renewed.id}/cancel`, { token: A.token, method: 'POST', body: { refund: 10000 } });
+  assert.equal(c.data.status, 'cancelled');
+  assert.equal(balance(D.user.id), b2);
+  assert.equal((await api('/api/driver/subscription', { token: D.token })).data.active, null);
+
+  // Root can switch the feature off.
+  await api('/api/root/settings/subscription', { token: R.token, method: 'PATCH', body: { driverPlansEnabled: false } });
+  assert.equal((await api(`/api/driver/subscription/plans/${plan.id}/buy`, { token: D.token, method: 'POST', body: {} })).status, 400);
+  await api('/api/root/settings/subscription', { token: R.token, method: 'PATCH', body: { driverPlansEnabled: true } });
+  await api('/api/driver/online', { token: D.token, method: 'POST', body: { online: false } });
+});
