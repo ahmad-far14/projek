@@ -4,6 +4,7 @@ import { useSession, useToast } from '../lib/session.jsx';
 import Icon from '../components/Icon.jsx';
 import { Header, Avatar, Button, Sheet, Field } from '../components/ui.jsx';
 import { BottomNav } from './CustomerApp.jsx';
+import { EmergencyContactSheet } from '../components/Safety.jsx';
 
 export default function Account() {
   const { api, user, setUser, logout } = useSession();
@@ -11,7 +12,6 @@ export default function Account() {
   const [edit, setEdit] = useState(false);
   const [pw, setPw] = useState(false);
   const [sos, setSos] = useState(false);
-  const [ec, setEc] = useState({ emergencyName: '', emergencyPhone: '' });
   const [f, setF] = useState({ name: user?.name || '', email: user?.email || '' });
   const [p, setP] = useState({ oldPassword: '', newPassword: '' });
   const [busy, setBusy] = useState(false);
@@ -20,13 +20,6 @@ export default function Account() {
     e.preventDefault(); setBusy(true);
     try { const r = await api.patch('/auth/me', { name: f.name, email: f.email || undefined }); setUser(r.user); setEdit(false); toast('Profil disimpan', 'success'); }
     catch (e2) { toast(e2.message, 'error'); } finally { setBusy(false); }
-  };
-  const saveEc = async (e) => {
-    e.preventDefault(); setBusy(true);
-    try {
-      const r = await api.patch('/auth/me', { name: user.name, email: user.email || undefined, emergencyName: ec.emergencyName, emergencyPhone: ec.emergencyPhone });
-      setUser(r.user); setSos(false); toast(ec.emergencyPhone ? 'Kontak darurat disimpan' : 'Kontak darurat dihapus', 'success');
-    } catch (e2) { toast(e2.message, 'error'); } finally { setBusy(false); }
   };
   const changePw = async (e) => {
     e.preventDefault(); setBusy(true);
@@ -44,7 +37,7 @@ export default function Account() {
       <div className="menu-list">
         <button onClick={() => { setF({ name: user?.name || '', email: user?.email || '' }); setEdit(true); }}><Icon name="edit" /> Ubah profil <Icon name="chevron" size={18} /></button>
         <button onClick={() => setPw(true)}><Icon name="power" /> Ubah kata sandi <Icon name="chevron" size={18} /></button>
-        <button onClick={() => { setEc({ emergencyName: user?.emergencyContact?.name || '', emergencyPhone: user?.emergencyContact?.phone || '' }); setSos(true); }}>
+        <button onClick={() => setSos(true)}>
           <Icon name="shield" /> Kontak darurat {!user?.emergencyContact && <span className="tag red">Belum diisi</span>}<Icon name="chevron" size={18} />
         </button>
         <Link to="/laporan"><Icon name="file" /> Laporan keamanan <Icon name="chevron" size={18} /></Link>
@@ -61,14 +54,7 @@ export default function Account() {
           <Button className="block" loading={busy}>Simpan</Button>
         </form>
       </Sheet>
-      <Sheet open={sos} onClose={() => setSos(false)} title="Kontak darurat">
-        <form onSubmit={saveEc}>
-          <p className="muted small">Orang ini akan menerima SMS/WhatsApp berisi lokasimu jika kamu menekan SOS, mengalami kecelakaan, atau tidak merespons cek keamanan.</p>
-          <Field label="Nama"><input value={ec.emergencyName} onChange={(e) => setEc({ ...ec, emergencyName: e.target.value })} required={!!ec.emergencyPhone} maxLength={60} placeholder="cth. Ibu" /></Field>
-          <Field label="Nomor HP"><input inputMode="tel" value={ec.emergencyPhone} onChange={(e) => setEc({ ...ec, emergencyPhone: e.target.value })} placeholder="08xxxxxxxxxx" /></Field>
-          <Button className="block" loading={busy}>Simpan</Button>
-        </form>
-      </Sheet>
+      <EmergencyContactSheet open={sos} onClose={() => setSos(false)} onSaved={setUser} />
       <Sheet open={pw} onClose={() => setPw(false)} title="Ubah kata sandi">
         <form onSubmit={changePw}>
           <Field label="Kata sandi lama"><input type="password" value={p.oldPassword} onChange={(e) => setP({ ...p, oldPassword: e.target.value })} required /></Field>

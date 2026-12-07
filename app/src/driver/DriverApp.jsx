@@ -4,7 +4,7 @@ import { SessionProvider, useSession, useSocketEvent, useToast, useLoad } from '
 import { rupiah, statusLabel, fmtDate, SERVICE_UI } from '../lib/format.js';
 import Icon from '../components/Icon.jsx';
 import { Button, Field, Logo, ErrorBox, Header, Spinner, Empty, Avatar, Sheet, Stars } from '../components/ui.jsx';
-import { SafetyCheckHost, SosButton, ReportSheet, IncidentList, IncidentPage, PhotoInput, resizeImage } from '../components/Safety.jsx';
+import { SafetyCheckHost, SosButton, EmergencyContactSheet, ReportSheet, IncidentList, IncidentPage, PhotoInput, resizeImage } from '../components/Safety.jsx';
 import MapView, { toPoints } from '../components/MapView.jsx';
 import Chat from '../components/Chat.jsx';
 import { RouteLines } from '../components/OrderBits.jsx';
@@ -113,6 +113,7 @@ function DriverHome() {
   const [pos, setPos] = useState(null);
   const [simRunning, setSimRunning] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [ecOpen, setEcOpen] = useState(false);
   const [pinOpen, setPinOpen] = useState(false);
   const [pin, setPin] = useState('');
   const [stopOpen, setStopOpen] = useState(false);
@@ -379,9 +380,12 @@ function DriverHome() {
         <p className="small">{d.vehicleName} • {d.plate} • {d.trips} trip • ⭐ {d.rating} ({d.ratingCount})</p>
         <Link className="btn btn-soft block" to="/driver/dompet?tab=topup">Top up dompet</Link>
         <Link className="btn btn-soft block mt" to="/driver/dokumen">Dokumen kendaraan & identitas</Link>
+        <Button variant="soft" className="block mt" onClick={() => { setMenu(false); setEcOpen(true); }}>Kontak darurat {!user?.emergencyContact && <span className="tag red">Belum diisi</span>}</Button>
         <Link className="btn btn-soft block mt" to="/driver/laporan">Laporan keamanan</Link>
         <Button variant="danger" className="block mt" disabled={d.status === 'busy'} onClick={async () => { if (online) await api.post('/driver/online', { online: false }).catch(() => {}); logout(); }}>Keluar</Button>
       </Sheet>
+
+      <EmergencyContactSheet open={ecOpen} onClose={() => setEcOpen(false)} onSaved={load} />
     </div>
   );
 }

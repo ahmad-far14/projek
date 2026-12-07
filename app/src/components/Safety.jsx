@@ -345,3 +345,32 @@ export function TrackPage() {
     </div>
   );
 }
+
+/** Emergency contact editor (customer & driver): alerted when the user presses SOS, has an accident or misses a safety check. */
+export function EmergencyContactSheet({ open, onClose, onSaved }) {
+  const { api, user } = useSession();
+  const toast = useToast();
+  const [ec, setEc] = useState({ name: '', phone: '' });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) setEc({ name: user?.emergencyContact?.name || '', phone: user?.emergencyContact?.phone || '' });
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try {
+      const r = await api.patch('/auth/me', { name: user.name, email: user.email || undefined, emergencyName: ec.name, emergencyPhone: ec.phone });
+      await onSaved?.(r.user);
+      onClose(); toast(ec.phone ? 'Kontak darurat disimpan' : 'Kontak darurat dihapus', 'success');
+    } catch (e2) { toast(e2.message, 'error'); } finally { setBusy(false); }
+  };
+  return (
+    <Sheet open={open} onClose={onClose} title="Kontak darurat">
+      <form onSubmit={save}>
+        <p className="muted small">Orang ini akan menerima SMS/WhatsApp berisi lokasimu jika kamu menekan SOS, mengalami kecelakaan, atau tidak merespons cek keamanan.</p>
+        <Field label="Nama"><input value={ec.name} onChange={(e) => setEc({ ...ec, name: e.target.value })} required={!!ec.phone} maxLength={60} placeholder="cth. Ibu" /></Field>
+        <Field label="Nomor HP"><input inputMode="tel" value={ec.phone} onChange={(e) => setEc({ ...ec, phone: e.target.value })} placeholder="08xxxxxxxxxx" /></Field>
+        <Button className="block" loading={busy}>Simpan</Button>
+      </form>
+    </Sheet>
+  );
+}
