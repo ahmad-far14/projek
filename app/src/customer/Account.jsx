@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import PushPrompt from '../components/PushPrompt.jsx';
 import { Link } from 'react-router-dom';
 import { useSession, useToast } from '../lib/session.jsx';
 import Icon from '../components/Icon.jsx';
@@ -34,6 +35,7 @@ export default function Account() {
         <Avatar name={user?.name} size={72} />
         <div><h2>{user?.name}</h2><p className="muted">{user?.phone}</p>{user?.email && <p className="muted small">{user.email}</p>}</div>
       </div>
+      <div className="pad-x"><PushPrompt text="Kabar driver datang, sampai, dan pesan chat walau aplikasi tertutup." /></div>
       <div className="menu-list">
         <button onClick={() => { setF({ name: user?.name || '', email: user?.email || '' }); setEdit(true); }}><Icon name="edit" /> Ubah profil <Icon name="chevron" size={18} /></button>
         <button onClick={() => setPw(true)}><Icon name="power" /> Ubah kata sandi <Icon name="chevron" size={18} /></button>

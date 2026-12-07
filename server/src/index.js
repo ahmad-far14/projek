@@ -26,6 +26,8 @@ import { startSafetyMonitor, stopSafetyMonitor } from './safety.js';
 import { loadSettings, publicSettings } from './settings.js';
 import rootRoutes from './routes/root.js';
 import subscriptionRoutes, { adminSubscriptionRoutes } from './routes/subscriptions.js';
+import payoutRoutes, { adminWithdrawalRoutes, pushRoutes } from './routes/payouts.js';
+import { resetPushKeys } from './push.js';
 import { startSubscriptionWorker, stopSubscriptionWorker } from './subscriptions.js';
 
 /**
@@ -62,6 +64,7 @@ export async function createServer(overrides = {}) {
   if (config.seed) { seed(ctx.db); ensureDemoRoot(ctx.db); }
   bootstrapAdmin(config);
   loadSettings();
+  resetPushKeys();
 
   const app = express();
   app.disable('x-powered-by');
@@ -87,6 +90,9 @@ export async function createServer(overrides = {}) {
   app.use('/api/root', rootRoutes);
   app.use('/api/subscriptions', subscriptionRoutes);
   app.use('/api/admin/subscriptions', adminSubscriptionRoutes);
+  app.use('/api/admin/withdrawals', adminWithdrawalRoutes);
+  app.use('/api/payout', payoutRoutes);
+  app.use('/api/push', pushRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/payments', paymentRoutes);
   app.use('/api/safety', safetyRoutes);

@@ -25,7 +25,7 @@ function defaults() {
   return {
     brand: { name: 'Projek', tagline: 'Ojek Online Serba Bisa', logo: null },
     theme: { preset: 'projek', primary: '#00a82d', accent: '#ff8a00', mode: 'light', radius: 'normal', font: 'inter' },
-    fees: { commissionPct: Math.round(ctx.config.envCommissionRate * 100), appFee: ctx.config.envAppFee },
+    fees: { commissionPct: Math.round(ctx.config.envCommissionRate * 100), appFee: ctx.config.envAppFee, withdrawMin: 20000, withdrawFee: 0 },
     services: Object.fromEntries(Object.entries(DEFAULT_SERVICES).map(([k, s]) => [k,
       s.kind === 'digital' ? { enabled: true } : { enabled: true, base: s.base, perKm: s.perKm, min: s.min }])),
     subscription: { plansEnabled: true, driverPlansEnabled: true, commuteEnabled: true, commuteDiscountPct: 15, commuteLeadMin: 20, commuteMaxWeeks: 4 },
@@ -127,6 +127,8 @@ const VALIDATE = {
     const o = {};
     if ('commissionPct' in p) o.commissionPct = num(p.commissionPct, 'Komisi (%)', 0, 50);
     if ('appFee' in p) o.appFee = num(p.appFee, 'Biaya aplikasi', 0, 20000);
+    if ('withdrawMin' in p) o.withdrawMin = num(p.withdrawMin, 'Minimal tarik saldo', 10000, 1000000);
+    if ('withdrawFee' in p) o.withdrawFee = num(p.withdrawFee, 'Biaya tarik saldo', 0, 10000);
     return o;
   },
   services: (p) => {

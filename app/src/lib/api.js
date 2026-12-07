@@ -27,6 +27,7 @@ export function createApi(ns) {
     get: (p) => api.req(p),
     post: (p, b = {}) => api.req(p, { method: 'POST', body: b }),
     patch: (p, b = {}) => api.req(p, { method: 'PATCH', body: b }),
+    put: (p, b = {}) => api.req(p, { method: 'PUT', body: b }),
     del: (p) => api.req(p, { method: 'DELETE' }),
   };
   return api;

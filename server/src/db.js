@@ -303,6 +303,48 @@ CREATE TABLE IF NOT EXISTS driver_subs (
 );
 CREATE INDEX IF NOT EXISTS idx_driver_subs_user ON driver_subs(user_id, status);
 
+-- Tarik saldo: where a driver's money goes, and each withdrawal request (account copied at request time).
+CREATE TABLE IF NOT EXISTS payout_accounts (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  kind TEXT NOT NULL CHECK (kind IN ('bank','ewallet')),
+  provider TEXT NOT NULL,
+  account_no TEXT NOT NULL,
+  holder_name TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  locked_until TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS withdrawals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  amount INTEGER NOT NULL,
+  fee INTEGER NOT NULL DEFAULT 0,
+  kind TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  account_no TEXT NOT NULL,
+  holder_name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid','rejected')),
+  note TEXT,
+  transfer_ref TEXT,
+  admin_id INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  processed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_withdrawals_status ON withdrawals(status, id);
+CREATE INDEX IF NOT EXISTS idx_withdrawals_user ON withdrawals(user_id, id);
+
+-- Web Push: one row per browser/device that allowed notifications.
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  user_agent TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
+
 -- Antar-jemput rutin: a prepaid weekly schedule (e.g. home -> school on weekdays) with a regular driver.
 CREATE TABLE IF NOT EXISTS commutes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

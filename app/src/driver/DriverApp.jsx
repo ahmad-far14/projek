@@ -12,6 +12,8 @@ import Pay, { WalletHistory } from '../customer/Pay.jsx';
 import { ForgotPassword } from '../customer/Auth.jsx';
 import { useOtp, OtpField } from '../components/Otp.jsx';
 import DriverLangganan, { timeLeft } from './DriverLangganan.jsx';
+import DriverPayout from './DriverPayout.jsx';
+import PushPrompt from '../components/PushPrompt.jsx';
 
 export default function DriverApp() {
   return (
@@ -24,6 +26,7 @@ export default function DriverApp() {
           <Route path="order/:id/chat" element={<Guard><Chat /></Guard>} />
           <Route path="riwayat" element={<Guard><DriverHistory /></Guard>} />
           <Route path="dompet" element={<Guard><Pay withNav={false} /></Guard>} />
+          <Route path="tarik" element={<Guard><DriverPayout /></Guard>} />
           <Route path="langganan" element={<Guard><DriverLangganan /></Guard>} />
           <Route path="dokumen" element={<Guard><Documents /></Guard>} />
           <Route path="laporan" element={<Guard><IncidentList /></Guard>} />
@@ -303,6 +306,7 @@ function DriverHome() {
             <div><small>Order selesai</small><b>{state.summary.todayTrips}</b></div>
             <div><small>Dompet</small><b className={user.balance < 0 ? 'red' : ''}>{rupiah(user.balance)}</b></div>
           </div>
+          <PushPrompt text="Order baru tetap berbunyi walau aplikasi tertutup atau layar mati." />
           {state.subscription ? (
             <Link to="/driver/langganan" className="home-sub small">🎫 <b>{state.subscription.name}</b> • komisi {state.subscription.commissionPct}% • {timeLeft(state.subscription.endsAt)}</Link>
           ) : state.subscriptionAvailable && (
@@ -314,6 +318,7 @@ function DriverHome() {
           <div className="row gap">
             <Link to="/driver/riwayat" className="btn btn-soft grow"><Icon name="history" size={18} /> Riwayat</Link>
             <Link to="/driver/dompet?tab=riwayat" className="btn btn-soft grow"><Icon name="wallet" size={18} /> Dompet</Link>
+            <Link to="/driver/tarik" className="btn btn-soft grow"><Icon name="send" size={18} /> Tarik</Link>
           </div>
         </div>
       )}
@@ -389,6 +394,7 @@ function DriverHome() {
         <p><b>{user?.name}</b><br /><span className="muted">{user?.phone}</span></p>
         <p className="small">{d.vehicleName} • {d.plate} • {d.trips} trip • ⭐ {d.rating} ({d.ratingCount})</p>
         <Link className="btn btn-soft block" to="/driver/dompet?tab=topup">Top up dompet</Link>
+        <Link className="btn btn-soft block mt" to="/driver/tarik">Tarik saldo ke rekening</Link>
         <Link className="btn btn-soft block mt" to="/driver/langganan">Langganan driver {state.subscription && <span className="tag green">Aktif</span>}</Link>
         <Link className="btn btn-soft block mt" to="/driver/dokumen">Dokumen kendaraan & identitas</Link>
         <Button variant="soft" className="block mt" onClick={() => { setMenu(false); setEcOpen(true); }}>Kontak darurat {!user?.emergencyContact && <span className="tag red">Belum diisi</span>}</Button>

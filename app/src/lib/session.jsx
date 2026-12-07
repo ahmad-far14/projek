@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { io } from 'socket.io-client';
 import { createApi } from './api.js';
 import { applySettings } from './theme.js';
+import { disablePushForUser } from './push.js';
 
 const SessionCtx = createContext(null);
 const ToastCtx = createContext(() => {});
@@ -31,7 +32,8 @@ export function SessionProvider({ ns, children }) {
   const toast = useToast();
 
   const login = useCallback((t, u) => { api.setToken(t); setTokenState(t); setUser(u); setReady(true); }, [api]);
-  const logout = useCallback(() => { api.setToken(null); setTokenState(null); setUser(null); }, [api]);
+  // Stop this device getting the old account's notifications, then sign out.
+  const logout = useCallback(() => disablePushForUser(api).finally(() => { api.setToken(null); setTokenState(null); setUser(null); }), [api]);
   const refreshUser = useCallback(async () => {
     const { user: u } = await api.get('/auth/me');
     setUser(u);

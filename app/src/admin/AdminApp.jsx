@@ -6,6 +6,7 @@ import Icon from '../components/Icon.jsx';
 import { Button, Field, Logo, BrandName, ErrorBox, Spinner } from '../components/ui.jsx';
 import MapView from '../components/MapView.jsx';
 import { Incidents, IncidentDetail, IncidentAlarm, DriverDocs } from './Incidents.jsx';
+import AdminWithdrawals from './Withdrawals.jsx';
 import AdminSubscriptions from './Subscriptions.jsx';
 import { ThemeSettings, PlatformSettings, AdminAccounts, AuditLog } from './Root.jsx';
 
@@ -54,7 +55,7 @@ function AdminLogin() {
 function Layout() {
   const { user, logout } = useSession();
   const links = [['', 'grid', 'Dashboard'], ['orders', 'receipt', 'Pesanan'], ['incidents', 'shield', 'Insiden'], ['drivers', 'car', 'Driver'], ['users', 'users', 'Pelanggan'],
-    ['langganan', 'calendar', 'Langganan'], ['promos', 'tag', 'Promo'], ['merchants', 'store', 'Merchant']];
+    ['langganan', 'calendar', 'Langganan'], ['pencairan', 'wallet', 'Pencairan'], ['promos', 'tag', 'Promo'], ['merchants', 'store', 'Merchant']];
   const rootLinks = [['root/tema', 'palette', 'Tema & Brand'], ['root/pengaturan', 'settings', 'Pengaturan'], ['root/admin', 'key', 'Admin & Root'], ['root/log', 'history', 'Log aktivitas']];
   return (
     <div className="admin">
@@ -81,6 +82,7 @@ function Layout() {
           <Route path="promos" element={<Promos />} />
           <Route path="merchants" element={<Merchants />} />
           <Route path="langganan" element={<AdminSubscriptions />} />
+          <Route path="pencairan" element={<AdminWithdrawals />} />
           {user?.isRoot && <>
             <Route path="root/tema" element={<ThemeSettings />} />
             <Route path="root/pengaturan" element={<PlatformSettings />} />

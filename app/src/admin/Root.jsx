@@ -164,6 +164,8 @@ export function PlatformSettings() {
         <div className="form-grid">
           <Field label="Komisi platform dari ongkos (%)" hint="Bagian driver = ongkos − komisi"><input type="number" min={0} max={50} value={s.fees.commissionPct} onChange={(e) => setS({ ...s, fees: { ...s.fees, commissionPct: numIn(e.target.value) } })} /></Field>
           <Field label="Biaya aplikasi per order (Rp)"><input type="number" min={0} max={20000} step={500} value={s.fees.appFee} onChange={(e) => setS({ ...s, fees: { ...s.fees, appFee: numIn(e.target.value) } })} /></Field>
+          <Field label="Minimal tarik saldo driver (Rp)"><input type="number" min={10000} max={1000000} step={5000} value={s.fees.withdrawMin} onChange={(e) => setS({ ...s, fees: { ...s.fees, withdrawMin: numIn(e.target.value) } })} /></Field>
+          <Field label="Biaya tarik saldo (Rp)" hint="0 = gratis untuk driver"><input type="number" min={0} max={10000} step={500} value={s.fees.withdrawFee} onChange={(e) => setS({ ...s, fees: { ...s.fees, withdrawFee: numIn(e.target.value) } })} /></Field>
         </div>
         <p className="muted small">Berlaku untuk pesanan baru. Pesanan dan antar-jemput yang sudah dibayar tetap memakai harga lama.</p>
       </div>

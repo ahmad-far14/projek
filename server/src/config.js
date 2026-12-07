@@ -53,6 +53,14 @@ export function loadConfig(overrides = {}) {
     publicUrl: process.env.PUBLIC_URL || '',
     // OSRM-compatible routing server, e.g. https://router.project-osrm.org. Empty => straight-line estimate.
     routingUrl: (process.env.ROUTING_URL || '').replace(/\/$/, ''),
+    // Web Push. Without VAPID_* keys a key pair is generated once and stored in the database.
+    pushEnabled: process.env.PUSH_ENABLED ? process.env.PUSH_ENABLED === '1' : true,
+    vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
+    vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || '',
+    vapidSubject: process.env.VAPID_SUBJECT || process.env.PUBLIC_URL || 'mailto:admin@localhost',
+    pushAnyEndpoint: false, // tests only
+    // After a driver changes their payout account, withdrawals wait this long (minutes).
+    payoutAccountCooldownMin: num(process.env.PAYOUT_ACCOUNT_COOLDOWN_MIN, 60),
     uploadDir: process.env.UPLOAD_DIR || path.join(dataDir, 'uploads'),
     ...overrides,
     // Trip safety monitoring thresholds (see safety.js).
