@@ -20,6 +20,7 @@ export default function DemoLogin() {
       const r = await createApi('demo').post('/auth/demo-login', { as: a.key });
       const [ns, path] = TARGET[r.user.role] || TARGET.customer;
       createApi(ns).setToken(r.token);
+      if (ns === 'customer') localStorage.setItem('projek.onboarded', '1'); // straight to the home screen
       window.location.assign(path);
     } catch (e) { setErr(e.message); setBusy(null); }
   };

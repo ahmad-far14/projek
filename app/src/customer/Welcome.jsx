@@ -14,7 +14,7 @@ export default function Welcome() {
   const [splash, setSplash] = useState(true);
   const [i, setI] = useState(0);
   useEffect(() => { const t = setTimeout(() => setSplash(false), 1400); return () => clearTimeout(t); }, []);
-  const finish = () => { localStorage.setItem('projek.onboarded', '1'); nav('/login', { replace: true }); };
+  const finish = () => { localStorage.setItem('projek.onboarded', '1'); nav(localStorage.getItem('projek.customer.token') ? '/' : '/login', { replace: true }); };
 
   if (splash) {
     return (
