@@ -1,0 +1,29 @@
+# Render Blueprint – server demo Projek di paket GRATIS (render.com → New → Blueprint → pilih repo ini).
+# Catatan paket gratis: server tidur setelah ±15 menit tanpa pengunjung (bangun ±1 menit),
+# dan disk tidak permanen: setiap restart/deploy database kembali ke data demo awal.
+services:
+  - type: web
+    name: projek-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      # Mode demo: data contoh, driver bot, tombol "Coba sebagai", top up simulasi, OTP tampil di layar.
+      - key: SEED
+        value: "1"
+      - key: SIMULATOR
+        value: "1"
+      - key: DEMO_LOGIN
+        value: "1"
+      - key: ALLOW_SIMULATION
+        value: "1"
+      - key: EXPOSE_OTP
+        value: "1"
+      - key: ROUTING_URL
+        value: https://router.project-osrm.org

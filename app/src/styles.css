@@ -497,3 +497,15 @@ tr.row-urgent td { background: #fff3f3; }
 .wd-row:last-child { border-bottom: 0; }
 .tag.amber { background: color-mix(in srgb, var(--orange) 15%, var(--card)); color: color-mix(in srgb, var(--orange) 75%, #000); }
 .pad.grid-gap > .card { margin: 0; }
+
+/* Demo mode: one-tap "Coba sebagai" login buttons */
+.demo-login { margin-top: 18px; padding: 14px; border: 1.5px dashed var(--green); border-radius: 14px; background: var(--green-l); }
+.demo-login-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+.demo-login-head small { color: var(--muted, #666); font-size: 12px; }
+.demo-login-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.demo-login-grid button { display: grid; justify-items: center; gap: 4px; padding: 10px 6px; border: 1px solid rgba(0,0,0,.08); border-radius: 12px; background: #fff; color: #222; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.demo-login-grid button:hover:not(:disabled) { border-color: var(--green); }
+.demo-login-grid button:disabled { opacity: .6; cursor: wait; }
+.demo-ico { font-size: 22px; line-height: 1; height: 24px; display: grid; place-items: center; }
+.demo-ico .spinner { width: 18px; height: 18px; border-width: 2px; }
+.demo-err { display: block; margin-top: 8px; color: #c62828; }

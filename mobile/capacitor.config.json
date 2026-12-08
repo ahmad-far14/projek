@@ -1,0 +1,12 @@
+{
+  "appId": "id.projek.app",
+  "appName": "Projek",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": ["*"]
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

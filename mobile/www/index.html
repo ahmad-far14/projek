@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Projek</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: linear-gradient(160deg, #00aa13, #007a0e); color: #fff; display: grid; place-items: center; padding: 24px; }
+  main { width: 100%; max-width: 360px; text-align: center; }
+  img { width: 84px; height: 84px; border-radius: 22px; background: #fff; padding: 10px; }
+  h1 { margin: 14px 0 4px; font-size: 28px; }
+  p { margin: 6px 0; opacity: .92; font-size: 14px; line-height: 1.45; }
+  .card { background: #fff; color: #222; border-radius: 16px; padding: 18px; margin-top: 22px; text-align: left; }
+  label { font-size: 13px; font-weight: 600; display: block; margin-bottom: 6px; }
+  input { width: 100%; padding: 12px; border: 1px solid #ccc; border-radius: 10px; font-size: 15px; }
+  button { width: 100%; margin-top: 12px; padding: 13px; border: 0; border-radius: 999px; background: #00aa13; color: #fff; font-size: 15px; font-weight: 700; }
+  button.ghost { background: transparent; color: #fff; border: 1.5px solid rgba(255,255,255,.7); }
+  .err { color: #c62828; font-size: 13px; margin-top: 8px; }
+  .spin { width: 34px; height: 34px; margin: 22px auto 8px; border: 4px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: s .8s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  [hidden] { display: none !important; }
+</style>
+<script src="config.js"></script>
+</head>
+<body>
+<main>
+  <img src="icon.svg" alt="">
+  <h1>Projek</h1>
+  <section id="connecting" hidden>
+    <div class="spin"></div>
+    <p id="status">Menghubungkan ke server…</p>
+    <p id="slow" hidden>Server demo gratis sedang “bangun” dari tidur. Biasanya perlu ±1 menit.</p>
+    <button class="ghost" id="change">Ganti alamat server</button>
+  </section>
+  <form class="card" id="form" hidden>
+    <label for="url">Alamat server Projek</label>
+    <input id="url" type="url" inputmode="url" placeholder="https://projek-demo.onrender.com" required>
+    <div class="err" id="err" hidden></div>
+    <button>Sambungkan</button>
+  </form>
+</main>
+<script>
+  const KEY = 'projek.server';
+  const $ = (id) => document.getElementById(id);
+  const clean = (u) => u.trim().replace(/\/+$/, '');
+  let cancelled = false;
+
+  function showForm(msg) {
+    cancelled = true;
+    $('connecting').hidden = true;
+    $('form').hidden = false;
+    $('url').value = localStorage.getItem(KEY) || window.PROJEK_DEFAULT_URL || '';
+    $('err').hidden = !msg;
+    $('err').textContent = msg || '';
+  }
+
+  // Wait until the server answers (free hosts sleep when idle), then open the app inside this WebView.
+  async function connect(url) {
+    cancelled = false;
+    $('form').hidden = true;
+    $('connecting').hidden = false;
+    $('status').textContent = 'Menghubungkan ke ' + url.replace(/^https?:\/\//, '') + '…';
+    // A plain-http server (e.g. on the local network) can't be probed from this https page: just open it.
+    if (url.startsWith('http:')) { location.replace(url + '/'); return; }
+    const slow = setTimeout(() => { $('slow').hidden = false; }, 5000);
+    const deadline = Date.now() + 90000;
+    while (!cancelled && Date.now() < deadline) {
+      try {
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), 15000);
+        await fetch(url + '/api/health', { mode: 'no-cors', cache: 'no-store', signal: ctl.signal });
+        clearTimeout(t);
+        clearTimeout(slow);
+        if (!cancelled) location.replace(url + '/');
+        return;
+      } catch { await new Promise((r) => setTimeout(r, 3000)); }
+    }
+    clearTimeout(slow);
+    if (!cancelled) showForm('Server tidak bisa dihubungi. Periksa internet atau alamat server.');
+  }
+
+  $('change').onclick = () => showForm();
+  $('form').onsubmit = (e) => {
+    e.preventDefault();
+    const url = clean($('url').value);
+    if (!/^https?:\/\/[^\s/]+/.test(url)) { showForm('Alamat harus diawali https://'); return; }
+    localStorage.setItem(KEY, url);
+    connect(url);
+  };
+
+  const saved = clean(localStorage.getItem(KEY) || window.PROJEK_DEFAULT_URL || '');
+  if (saved) connect(saved); else showForm();
+</script>
+</body>
+</html>

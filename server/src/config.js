@@ -34,6 +34,8 @@ export function loadConfig(overrides = {}) {
     production: process.env.NODE_ENV === 'production',
     // Demo data (known passwords) and bot drivers are development-only unless explicitly enabled.
     seed: process.env.SEED ? process.env.SEED === '1' : process.env.NODE_ENV !== 'production',
+    // One-tap "Masuk sebagai ..." buttons on the login pages (demo accounts). Default: on whenever demo data is seeded.
+    demoLogin: process.env.DEMO_LOGIN ? process.env.DEMO_LOGIN === '1' : (process.env.SEED ? process.env.SEED === '1' : process.env.NODE_ENV !== 'production'),
     simulator: process.env.SIMULATOR ? process.env.SIMULATOR === '1' : process.env.NODE_ENV !== 'production',
     // Simulated top up & digital products are blocked in production unless explicitly allowed.
     allowSimulation: process.env.ALLOW_SIMULATION ? process.env.ALLOW_SIMULATION === '1' : process.env.NODE_ENV !== 'production',

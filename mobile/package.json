@@ -1,0 +1,19 @@
+{
+  "name": "projek-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pembungkus APK Android untuk Projek (WebView ke server Projek)",
+  "scripts": {
+    "sync": "node scripts/config-url.js && cap sync android",
+    "apk": "npm run sync && node scripts/build-apk.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.1.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.1.1"
+  }
+}

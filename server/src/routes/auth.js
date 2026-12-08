@@ -4,6 +4,7 @@ import { tx } from '../db.js';
 import { hashPassword, verifyPassword, signToken, publicUser, requireAuth, checkLoginRate } from '../auth.js';
 import { bad, conflict, notFound, phone, str, oneOf } from '../errors.js';
 import { requestOtp, verifyOtp } from '../otp.js';
+import { DEMO } from '../seed.js';
 
 const r = Router();
 
@@ -75,6 +76,33 @@ r.post('/login', (req, res) => {
   if (!user.is_active) throw bad('Akun dinonaktifkan');
   if (req.body.role && req.body.role !== user.role) throw bad(`Akun ini bukan akun ${req.body.role === 'driver' ? 'driver' : req.body.role}`);
   limiter.ok();
+  res.json({ token: signToken(user), user: publicUser(user) });
+});
+
+// Demo mode: one-tap login as a seeded demo account. Disabled (404) unless config.demoLogin.
+const DEMO_ACCOUNTS = [
+  ['customer', 'Pelanggan', 'Rizky – pesan ojek, makanan, kirim barang', DEMO.customer],
+  ['driverBike', 'Driver Motor', 'Budi – terima order ojek', DEMO.driverBike],
+  ['driverCar', 'Driver Mobil', 'Agus – terima order mobil', DEMO.driverCar],
+  ['admin', 'Admin', 'Kelola order, driver, pencairan', DEMO.admin],
+  ['root', 'Root (Pemilik)', 'Tema, tarif, pengaturan platform', DEMO.root],
+];
+const demoOn = () => { if (!ctx.config.demoLogin) throw notFound('Mode demo tidak aktif'); };
+
+r.get('/demo', (_req, res) => {
+  demoOn();
+  const roleOf = ctx.db.prepare('SELECT role FROM users WHERE phone = ? AND is_active = 1');
+  const accounts = DEMO_ACCOUNTS.map(([key, label, desc, ph]) => ({ key, label, desc, role: roleOf.get(ph)?.role }))
+    .filter((a) => a.role);
+  res.json({ accounts });
+});
+
+r.post('/demo-login', (req, res) => {
+  demoOn();
+  const key = oneOf(req.body.as, 'Akun', DEMO_ACCOUNTS.map((a) => a[0]));
+  const ph = DEMO_ACCOUNTS.find((a) => a[0] === key)[3];
+  const user = ctx.db.prepare('SELECT * FROM users WHERE phone = ? AND is_active = 1').get(ph);
+  if (!user) throw notFound('Akun demo tidak ditemukan');
   res.json({ token: signToken(user), user: publicUser(user) });
 });
 

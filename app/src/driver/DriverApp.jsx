@@ -13,6 +13,7 @@ import { ForgotPassword } from '../customer/Auth.jsx';
 import { useOtp, OtpField } from '../components/Otp.jsx';
 import DriverLangganan, { timeLeft } from './DriverLangganan.jsx';
 import DriverPayout from './DriverPayout.jsx';
+import DemoLogin from '../components/DemoLogin.jsx';
 import PushPrompt from '../components/PushPrompt.jsx';
 
 export default function DriverApp() {
@@ -95,6 +96,7 @@ function DriverAuth() {
         <Button className="block" loading={busy}>{mode === 'login' ? 'Masuk' : 'Kirim Kode Verifikasi'}</Button>
         </>}
         <p className="center small muted"><a href="/">Ke aplikasi pelanggan</a></p>
+        {mode === 'login' && <DemoLogin />}
       </form>
     </div>
   );

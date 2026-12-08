@@ -8,6 +8,7 @@ import MapView from '../components/MapView.jsx';
 import { Incidents, IncidentDetail, IncidentAlarm, DriverDocs } from './Incidents.jsx';
 import AdminWithdrawals from './Withdrawals.jsx';
 import AdminSubscriptions from './Subscriptions.jsx';
+import DemoLogin from '../components/DemoLogin.jsx';
 import { ThemeSettings, PlatformSettings, AdminAccounts, AuditLog } from './Root.jsx';
 
 export default function AdminApp() {
@@ -47,6 +48,7 @@ function AdminLogin() {
         <Field label="Nomor HP"><input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} required /></Field>
         <Field label="Kata sandi"><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required /></Field>
         <Button className="block" loading={busy}>Masuk</Button>
+        <DemoLogin />
       </form>
     </div>
   );

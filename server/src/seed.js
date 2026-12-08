@@ -99,6 +99,44 @@ const DRIVERS = [
   [BOT_PHONES[3], 'Hendra Wijaya (Simulasi)', 'car', 'Honda Mobilio', 'B 7788 SIM', -6.1800, 106.8500, 'online', 301, 4.6],
 ];
 
+const EXTRA_CUSTOMERS = [['Sari Wulandari', '081234567891'], ['Andi Saputra', '081234567892'], ['Maya Lestari', '081234567893']];
+
+// Customer & driver plans, plus a short trip history so every demo screen has something to show.
+function seedDemoExtras(db, customerId, driverIds) {
+  const addPlan = db.prepare(`INSERT INTO sub_plans (name, description, services, price, duration_days, discount_type, discount_value, max_discount, quota)
+    VALUES (?,?,?,?,?,?,?,?,?)`);
+  addPlan.run('Hemat Ojek Mingguan', 'Diskon Rp3.000 tiap perjalanan ojek, 20 perjalanan', 'ride', 25000, 7, 'flat', 3000, null, 20);
+  addPlan.run('Hemat Bulanan Ride + Car', 'Diskon 15% (maks. Rp7.500) ojek & mobil', 'ride,car', 79000, 30, 'percent', 15, 7500, null);
+  const addDPlan = db.prepare('INSERT INTO driver_plans (name, description, vehicle, price, duration_days, commission_pct) VALUES (?,?,?,?,?,?)');
+  addDPlan.run('Harian Motor', 'Komisi 0% selama 1 hari', 'bike', 10000, 1, 0);
+  addDPlan.run('Mingguan Motor', 'Komisi 0% selama 7 hari', 'bike', 50000, 7, 0);
+  addDPlan.run('Mingguan Mobil', 'Komisi 0% selama 7 hari', 'car', 120000, 7, 0);
+
+  const place = (i) => PLACES[i];
+  const addOrder = db.prepare(`INSERT INTO orders (code, service, customer_id, driver_id, status, pickup_name, pickup_address, pickup_lat, pickup_lng,
+    dest_name, dest_address, dest_lat, dest_lng, distance_km, eta_min, fare, app_fee, total, driver_earning, payment_method, rating, review,
+    cancel_reason, created_at, accepted_at, completed_at, cancelled_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'cash',?,?,?,datetime('now', ?),datetime('now', ?),?,?)`);
+  // [service, driverPhone, from, to, km, fare, daysAgo, rating, review, cancelled]
+  const HISTORY = [
+    ['ride', DEMO.driverBike, 0, 3, 4.2, 15500, 1, 5, 'Ramah, cepat sampai', false],
+    ['ride', DEMO.driverBike, 3, 11, 5.1, 17500, 2, 5, null, false],
+    ['car', DEMO.driverCar, 0, 12, 13.8, 62000, 3, 4, 'AC dingin, nyaman', false],
+    ['ride', DEMO.driverBike, 8, 0, 2.6, 11500, 5, 5, null, false],
+    ['ride', null, 0, 5, 6.3, 20000, 6, null, null, true],
+  ];
+  HISTORY.forEach(([service, dph, from, to, km, fare, days, rating, review, cancelled], i) => {
+    const a = place(from); const b = place(to);
+    const appFee = 2000;
+    const ago = `-${days} days`;
+    addOrder.run(`PJKDEMO${String(i + 1).padStart(3, '0')}`, service, customerId, dph ? driverIds[dph] : null, cancelled ? 'cancelled' : 'completed',
+      a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], km, Math.round(km * 3), fare, appFee, fare + appFee, cancelled ? 0 : Math.round(fare * 0.8),
+      rating, review, cancelled ? 'Berubah rencana' : null, ago, cancelled ? null : ago,
+      cancelled ? null : `${new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ')}`,
+      cancelled ? new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ') : null);
+  });
+}
+
 export function seed(db) {
   if (db.prepare('SELECT COUNT(*) n FROM users').get().n > 0) return false;
   const pw = hashPassword(DEMO_PASSWORD);
@@ -107,8 +145,11 @@ export function seed(db) {
     addUser.run('Admin Projek', DEMO.admin, pw, 'admin', 0);
     const c = addUser.run('Rizky', DEMO.customer, pw, 'customer', 250000);
     db.prepare(`INSERT INTO transactions (user_id, type, amount, balance_after, description) VALUES (?, 'topup', 250000, 250000, 'Saldo awal')`).run(c.lastInsertRowid);
+    for (const [name, ph] of EXTRA_CUSTOMERS) addUser.run(name, ph, pw, 'customer', 0);
+    const driverIds = {};
     for (const [ph, name, type, vname, plate, lat, lng, status, cnt, avg] of DRIVERS) {
       const u = addUser.run(name, ph, pw, 'driver', 100000);
+      driverIds[ph] = Number(u.lastInsertRowid);
       db.prepare(`INSERT INTO drivers (user_id, vehicle_type, vehicle_name, plate, approved, status, lat, lng, rating_sum, rating_count, trips)
         VALUES (?,?,?,?,1,?,?,?,?,?,?)`).run(u.lastInsertRowid, type, vname, plate, status, lat, lng, Math.round(cnt * avg), cnt, cnt);
     }
@@ -122,6 +163,7 @@ export function seed(db) {
     }
     const addPromo = db.prepare('INSERT INTO promos (code, title, description, type, value, max_discount, min_spend, service, quota) VALUES (?,?,?,?,?,?,?,?,?)');
     for (const p of PROMOS) addPromo.run(...p);
+    seedDemoExtras(db, Number(c.lastInsertRowid), driverIds);
   });
   return true;
 }

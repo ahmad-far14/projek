@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useSession, useToast } from '../lib/session.jsx';
 import { Button, Field, Logo, BrandName, ErrorBox } from '../components/ui.jsx';
 import { useOtp, OtpField } from '../components/Otp.jsx';
+import DemoLogin from '../components/DemoLogin.jsx';
 
 export function Login() {
   const { api, login } = useSession();
@@ -31,6 +32,7 @@ export function Login() {
         <Button className="block" loading={busy}>Masuk</Button>
         <p className="center muted">Belum punya akun? <Link to="/register">Daftar</Link></p>
         <p className="center small muted">Kamu driver? <a href="/driver">Buka aplikasi Driver</a></p>
+        <DemoLogin />
       </form>
     </div>
   );
